@@ -93,3 +93,91 @@ mod tests {
         );
     }
 }
+
+pub(crate) fn exclude_menu_bar(mut work: Rect, display: Rect, bar: Rect) -> Rect {
+    if bar.x == display.x
+        && bar.y == display.y
+        && bar.w == display.w
+        && bar.h > 0
+        && bar.h < display.h
+    {
+        // AX also keeps the title bar below the menu bar's separator.
+        let top = bar.y.saturating_add(bar.h).saturating_add(1);
+        let shift = top.saturating_sub(work.y).max(0).min(work.h);
+        work.y += shift;
+        work.h -= shift;
+    }
+    work
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+
+    #[test]
+    fn a_secondary_menu_bar_is_excluded_even_when_appkit_reports_the_full_screen() {
+        let display = Rect {
+            x: -1890,
+            y: -441,
+            w: 1890,
+            h: 3360,
+        };
+        let bar = Rect {
+            x: -1890,
+            y: -441,
+            w: 1890,
+            h: 30,
+        };
+        assert_eq!(
+            exclude_menu_bar(display, display, bar),
+            Rect {
+                x: -1890,
+                y: -410,
+                w: 1890,
+                h: 3329
+            }
+        );
+    }
+
+    #[test]
+    fn the_menu_is_not_subtracted_twice_or_from_another_screen() {
+        let display = Rect {
+            x: 0,
+            y: 0,
+            w: 1200,
+            h: 900,
+        };
+        let work = Rect {
+            x: 0,
+            y: 31,
+            w: 1200,
+            h: 869,
+        };
+        assert_eq!(
+            exclude_menu_bar(
+                work,
+                display,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 1200,
+                    h: 30
+                }
+            ),
+            work
+        );
+        assert_eq!(
+            exclude_menu_bar(
+                display,
+                display,
+                Rect {
+                    x: -1200,
+                    y: 0,
+                    w: 1200,
+                    h: 30
+                }
+            ),
+            display
+        );
+    }
+}
