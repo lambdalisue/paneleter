@@ -7,8 +7,9 @@ built on it are recorded as ADRs.
 ## What it is
 
 paneleter is a window manager that places windows into **panels**. The user
-divides each screen into a grid (for example 8 columns by 4 rows) and names
-rectangles of cells as panels. A global hotkey or a CLI command sends the
+divides the screen into one grid (16 columns by 8 rows unless configured),
+and a layout marks rectangles of its cells as panels, numbered in order and
+optionally given an alias. A global hotkey or a CLI command sends the
 focused window to a panel; paneleter moves and resizes it there. paneleter
 binds the hotkeys a file of their own defines, kept apart from the layouts,
 and every action they trigger is also a CLI command, so a user may bind keys
@@ -27,8 +28,9 @@ Two rules make a fixed set of panels feel fluid:
   is there. Bringing a window to the front reorders the cascade.
 
 Gaps separate panels from each other and from the screen edge. Layouts live in
-a TOML file that is reloaded as soon as it is saved, and a file may hold
-several named layouts to switch between.
+a TOML file that is reloaded as soon as it is saved. The file may hold several
+named layouts on the same grid, and each display switches among the layouts
+assigned to it.
 
 ## Who it is for
 
@@ -46,10 +48,10 @@ layout to adapt when some of those places are empty.
   window. It never decides layout.
 - **paneleter moves windows of an existing window manager.** It does not
   replace the system's window manager or compositor.
-- **The configuration file is the only source of truth.** Every way of
-  changing a layout ends in that file; there is no runtime state that the
-  file does not describe. An invalid file never disturbs the windows: the
-  last valid layout stays in effect.
+- **The layout file is the only source of layouts.** Every way of editing a
+  layout ends in that file; only which of its layouts is in effect on each
+  display is kept at run time. An invalid file never disturbs the windows:
+  the last valid layouts stay in effect.
 - **Predictable over clever.** Borrowing follows one direction per panel, so
   two panels never compete for the same empty space.
 
