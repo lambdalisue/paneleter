@@ -4,6 +4,8 @@ mod daemon;
 mod paths;
 #[cfg(unix)]
 mod protocol;
+#[cfg(any(test, target_os = "macos"))]
+mod reload;
 
 use std::process::ExitCode;
 
