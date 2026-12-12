@@ -18,8 +18,8 @@ use paneleter_core::{
 };
 
 use crate::{
-    Change, Observer, OwnFrames, Window, activate, application_windows, applications, displays,
-    focused_window, frontmost_application,
+    Change, DisplayWatch, Observer, OwnFrames, Window, activate, application_windows, applications,
+    displays, focused_window, frontmost_application,
 };
 
 /// The core's state wired to the desktop: window changes become events,
@@ -33,6 +33,8 @@ pub struct Session {
     observers: BTreeMap<i32, Observer>,
     this: Weak<RefCell<Session>>,
     tokens: Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
+    display_watch: Option<DisplayWatch>,
+    mtm: MainThreadMarker,
 }
 
 struct Known {
@@ -55,6 +57,8 @@ impl Session {
                 observers: BTreeMap::new(),
                 this: this.clone(),
                 tokens: Vec::new(),
+                display_watch: None,
+                mtm,
             })
         });
         {
@@ -68,6 +72,14 @@ impl Session {
                 this.activated(pid);
             }
             this.tokens = workspace_observers(&session);
+            let weak = Rc::downgrade(&session);
+            this.display_watch = DisplayWatch::new(move || {
+                if let Some(session) = weak.upgrade()
+                    && let Ok(mut session) = session.try_borrow_mut()
+                {
+                    session.displays_changed();
+                }
+            });
         }
         session
     }
@@ -86,11 +98,17 @@ impl Session {
     fn apply(&mut self, effect: Effect) {
         match effect {
             Effect::SetFrame { window, frame } => {
-                let Some(known) = self.windows.iter().find(|k| k.id == window) else {
+                let Some(index) = self.windows.iter().position(|k| k.id == window) else {
                     return;
                 };
-                match known.window.set_frame(frame) {
-                    Some(applied) => self.own.record(window, applied),
+                match self.windows[index].window.set_frame(frame) {
+                    Some(applied) => {
+                        self.own.record(window, applied);
+                        // The notifications of this change are dropped, so the
+                        // Space it lands on is noted here, where the core
+                        // already put it.
+                        self.windows[index].space = self.space_at(Some(applied));
+                    }
                     None => tracing::debug!(?window, ?frame, "the window refused a frame"),
                 }
             }
@@ -175,18 +193,21 @@ impl Session {
         if self.own.is_own(&id, frame) {
             return;
         }
+        // The window is released first, so the core does not send it into a
+        // panel on the Space the user dragged it to.
+        self.handle(Event::WindowMoved { window: id, frame });
         let space = self.space_at(Some(frame));
         if space != self.windows[index].space {
             self.windows[index].space = space;
             self.handle(Event::WindowSpaceChanged { window: id, space });
         }
-        self.handle(Event::WindowMoved { window: id, frame });
     }
 
     fn focused(&mut self, window: Window) {
         self.open(window.clone());
-        if let Some(id) = self.id_of(&window) {
-            self.handle(Event::WindowFocused { window: id });
+        match self.id_of(&window) {
+            Some(id) => self.handle(Event::WindowFocused { window: id }),
+            None => self.handle(Event::UnmanagedFocused),
         }
     }
 
@@ -211,8 +232,17 @@ impl Session {
         self.adopt(pid);
         match focused_window(pid) {
             Ok(window) => self.focused(window),
-            Err(error) => tracing::debug!(pid, %error, "no focused window"),
+            Err(error) => {
+                tracing::debug!(pid, %error, "no focused window");
+                self.handle(Event::UnmanagedFocused);
+            }
         }
+    }
+
+    fn displays_changed(&mut self) {
+        self.displays = displays(self.mtm);
+        let displays = self.displays.clone();
+        self.handle(Event::DisplaysChanged(displays));
     }
 
     fn id_of(&self, window: &Window) -> Option<WindowId> {

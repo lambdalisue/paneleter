@@ -1,6 +1,13 @@
+use std::ffi::c_void;
+use std::ptr::NonNull;
+
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
-use objc2_core_graphics::{CGDirectDisplayID, CGDisplayBounds, CGError, CGGetActiveDisplayList};
+use objc2_core_graphics::{
+    CGDirectDisplayID, CGDisplayBounds, CGDisplayChangeSummaryFlags,
+    CGDisplayRegisterReconfigurationCallback, CGDisplayRemoveReconfigurationCallback, CGError,
+    CGGetActiveDisplayList,
+};
 use objc2_foundation::{NSNumber, ns_string};
 use paneleter_core::{DisplayId, DisplayInfo, Rect, SpaceId};
 
@@ -51,4 +58,52 @@ pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
             }
         })
         .collect()
+}
+
+type Handler = Box<dyn FnMut()>;
+
+/// Calls a handler on the main thread's run loop after the displays change:
+/// one is connected or disconnected, moved, or set to another resolution.
+pub struct DisplayWatch {
+    handler: NonNull<Handler>,
+}
+
+impl DisplayWatch {
+    pub fn new(handler: impl FnMut() + 'static) -> Option<Self> {
+        let handler = NonNull::from(Box::leak(Box::new(Box::new(handler) as Handler)));
+        let error = unsafe {
+            CGDisplayRegisterReconfigurationCallback(Some(reconfigured), handler.as_ptr().cast())
+        };
+        if error != CGError::Success {
+            // SAFETY: the system did not take the handler.
+            drop(unsafe { Box::from_raw(handler.as_ptr()) });
+            return None;
+        }
+        Some(DisplayWatch { handler })
+    }
+}
+
+impl Drop for DisplayWatch {
+    fn drop(&mut self) {
+        unsafe {
+            CGDisplayRemoveReconfigurationCallback(Some(reconfigured), self.handler.as_ptr().cast())
+        };
+        // SAFETY: the handler was leaked in `new`, and the callback is gone.
+        drop(unsafe { Box::from_raw(self.handler.as_ptr()) });
+    }
+}
+
+unsafe extern "C-unwind" fn reconfigured(
+    _display: CGDirectDisplayID,
+    flags: CGDisplayChangeSummaryFlags,
+    handler: *mut c_void,
+) {
+    // The system calls once before a change and once after it, for each
+    // display it touches; only the calls after it see the new layout.
+    if flags.contains(CGDisplayChangeSummaryFlags::BeginConfigurationFlag) {
+        return;
+    }
+    // SAFETY: the handler is the one `DisplayWatch::new` registered.
+    let handler = unsafe { &mut *handler.cast::<Handler>() };
+    handler();
 }
