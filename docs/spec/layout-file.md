@@ -59,6 +59,7 @@ focus = [
 | `gravity` | direction | `"down"` | The gravity of every panel that does not set its own |
 | `gap` | integer, or table | `0` | Space around and between panels |
 | `stack` | table | see below | How windows sharing a panel are offset |
+| `navigation` | table | see below | Whether directional navigation may cross displays |
 | `displays` | table of displays | see below | Which layouts each display uses, keyed by name |
 | `layouts` | table of layouts | required | The layouts, keyed by name |
 
@@ -103,6 +104,27 @@ each position after the first that is in use.
 
 Gaps and offsets are in logical pixels — points on macOS — so they look the
 same on every display scale.
+
+### `navigation`
+
+A table of independent boolean settings:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `focus_cross_display` | `true` | `focus <direction>` continues to a neighboring display when there is no focus destination on the current display |
+| `move_cross_display` | `false` | `move <direction>` continues to a neighboring display when there is no panel in that direction |
+
+For example, to keep both kinds of navigation on the current display:
+
+```toml
+[navigation]
+focus_cross_display = false
+move_cross_display = false
+```
+
+The explicit `focus display` and `move display` commands cross displays
+regardless of these settings. A valid file reload applies changes to these
+settings without restarting the daemon.
 
 ## A display
 

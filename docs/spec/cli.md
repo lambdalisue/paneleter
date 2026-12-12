@@ -51,9 +51,12 @@ panel leaves the focus unchanged.
 
 ## Moving between panels
 
-`move` and `focus` look only at the display the focused window is on, and
-stop at the edge of its grid; reaching another display is what `move
-display` and `focus display` are for.
+`move` and `focus` first look on the focused window's display. When there
+is no destination in that direction there, `navigation` in the layout file
+controls whether they continue to a neighboring display. Focus crosses by
+default; window movement stays on the current display by default. The
+explicit `move display` and `focus display` commands always target another
+display.
 
 An unplaced window uses the panel containing its center as the starting
 panel for `move` and `focus`. Directional focus also considers unplaced
@@ -88,7 +91,10 @@ on the right edge of that display's grid — choosing the one nearest to where
 the window was.
 
 `focus display` focuses the window that last had the focus on the display
-next to the focused one in that direction.
+next to the focused one in that direction. If that window has closed or
+is on a Space no longer shown, or none has been focused there yet, a window
+on the display's shown Space is selected instead. Empty displays are not
+focus destinations.
 
 A display that paneleter leaves alone, because no entry of the layout file
 applies to it, is not a destination.

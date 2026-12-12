@@ -12,6 +12,7 @@ pub struct LayoutFile {
     pub gravity: Gravity,
     pub gap: Gap,
     pub stack: Stack,
+    pub navigation: Navigation,
     pub displays: BTreeMap<String, Display>,
     pub layouts: BTreeMap<String, Layout>,
     /// What is allowed but often a mistake, for the caller to report.
@@ -65,6 +66,22 @@ pub struct Gap {
 pub struct Stack {
     pub offset: u32,
     pub depth: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Navigation {
+    pub focus_cross_display: bool,
+    pub move_cross_display: bool,
+}
+
+impl Default for Navigation {
+    fn default() -> Self {
+        Self {
+            focus_cross_display: true,
+            move_cross_display: false,
+        }
+    }
 }
 
 /// A panel with its gravity resolved against the top level's.
@@ -253,6 +270,7 @@ impl FromStr for LayoutFile {
             gravity: raw.gravity,
             gap,
             stack,
+            navigation: raw.navigation,
             displays,
             layouts,
             warnings,
@@ -464,6 +482,8 @@ struct RawConfig {
     gap: RawGap,
     #[serde(default)]
     stack: RawStack,
+    #[serde(default)]
+    navigation: Navigation,
     displays: Option<BTreeMap<String, RawDisplay>>,
     layouts: BTreeMap<String, Vec<RawPanel>>,
 }

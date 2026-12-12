@@ -667,3 +667,38 @@ mod span_cover {
         assert!(steps(2, 2, panels, 1).is_empty());
     }
 }
+
+mod navigation {
+    use super::*;
+
+    #[test]
+    fn focus_crosses_displays_by_default_but_window_moves_do_not() {
+        let file = parse(&file("", ONE)).unwrap();
+        assert!(file.navigation.focus_cross_display);
+        assert!(!file.navigation.move_cross_display);
+    }
+
+    #[test]
+    fn crossing_can_be_set_independently_and_partial_tables_keep_defaults() {
+        let config = parse(&file(
+            "navigation = { focus_cross_display = false, move_cross_display = true }",
+            ONE,
+        ))
+        .unwrap();
+        assert!(!config.navigation.focus_cross_display);
+        assert!(config.navigation.move_cross_display);
+        let config = parse(&file("navigation = { move_cross_display = true }", ONE)).unwrap();
+        assert!(config.navigation.focus_cross_display);
+        assert!(config.navigation.move_cross_display);
+    }
+
+    #[test]
+    fn unknown_navigation_options_and_non_booleans_are_rejected() {
+        for top in [
+            "navigation = { focus_cross_disply = true }",
+            "navigation = { move_cross_display = 1 }",
+        ] {
+            assert!(parse(&file(top, ONE)).is_err());
+        }
+    }
+}

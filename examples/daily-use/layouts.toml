@@ -3,6 +3,7 @@ cols = 12
 rows = 6
 gap = { outer = 12, inner = 8 }
 stack = { offset = 12, depth = 4 }
+navigation = { focus_cross_display = true, move_cross_display = false }
 
 [displays.wide]
 match = "DELL U4025QW"

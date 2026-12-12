@@ -28,6 +28,11 @@ they are until explicitly placed in a panel. For example:
 paneleter place 1
 ```
 
+Directional focus crosses to a neighboring display when there is no local
+destination. Window movement stays on its display. Change
+`navigation.focus_cross_display` and `navigation.move_cross_display` in
+`layouts.toml` independently to select these behaviors.
+
 Alt is Option on macOS. Alt + hjkl focuses adjacent occupied panels;
 Ctrl + Alt + hjkl moves a window to an adjacent panel. An unplaced window
 uses the panel at its center as its starting panel. Ctrl + Alt + Return

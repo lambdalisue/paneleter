@@ -1261,3 +1261,140 @@ fn directional_focus_also_infers_unplaced_target_windows() {
     assert_eq!(state.windows[&WindowId(1)].panel, None);
     assert_eq!(state.windows[&WindowId(2)].panel, None);
 }
+
+mod navigation_crossing {
+    use super::across_displays::{SIDE_SPACE, two_displays};
+    use super::*;
+
+    fn side_window(state: &mut State, id: u64) {
+        state.handle(Event::WindowOpened {
+            window: WindowId(id),
+            space: SIDE_SPACE,
+        });
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(id),
+            frame: rect(-900, 100, 200, 200),
+        });
+    }
+
+    #[test]
+    fn directional_focus_crosses_by_default_even_before_the_other_display_was_focused() {
+        let mut state = two_displays("Side");
+        side_window(&mut state, 2);
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            state.handle(Event::Request(Request::Focus(Direction::Left))),
+            [Effect::Focus {
+                window: WindowId(2)
+            }]
+        );
+    }
+
+    #[test]
+    fn default_window_movement_stops_at_the_display_edge() {
+        let mut state = two_displays("Side");
+        placed(&mut state, 1, "1");
+        assert!(
+            state
+                .handle(Event::Request(Request::Move(Direction::Left)))
+                .is_empty()
+        );
+        assert_eq!(state.windows[&WindowId(1)].space, SPACE);
+    }
+
+    #[test]
+    fn each_flag_is_independent_and_takes_effect_on_reload() {
+        for focus_cross in [false, true] {
+            for move_cross in [false, true] {
+                let mut state = two_displays("Side");
+                side_window(&mut state, 2);
+                placed(&mut state, 1, "1");
+                let mut file = state.file.clone();
+                file.navigation.focus_cross_display = focus_cross;
+                file.navigation.move_cross_display = move_cross;
+                state.handle(Event::LayoutFileChanged(file));
+                let effects = state.handle(Event::Request(Request::Focus(Direction::Left)));
+                assert_eq!(!effects.is_empty(), focus_cross);
+                let effects = state.handle(Event::Request(Request::Move(Direction::Left)));
+                assert_eq!(!effects.is_empty(), move_cross);
+                assert_eq!(
+                    state.windows[&WindowId(1)].space,
+                    if move_cross { SIDE_SPACE } else { SPACE }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn local_targets_win_and_explicit_display_commands_ignore_the_flags() {
+        let mut state = two_displays("Side");
+        side_window(&mut state, 2);
+        placed(&mut state, 1, "1");
+        placed(&mut state, 3, "2");
+        assert_eq!(
+            state.handle(Event::Request(Request::Focus(Direction::Left))),
+            [Effect::Focus {
+                window: WindowId(1)
+            }]
+        );
+        let mut file = state.file.clone();
+        file.navigation.focus_cross_display = false;
+        file.navigation.move_cross_display = false;
+        state.handle(Event::LayoutFileChanged(file));
+        assert_eq!(
+            state.handle(Event::Request(Request::FocusDisplay(Direction::Left))),
+            [Effect::Focus {
+                window: WindowId(2)
+            }]
+        );
+        assert!(
+            !state
+                .handle(Event::Request(Request::MoveDisplay(Direction::Left)))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn empty_unmanaged_and_hidden_spaces_are_not_focus_destinations() {
+        let mut state = two_displays("Side");
+        side_window(&mut state, 2);
+        focus(&mut state, 2);
+        placed(&mut state, 1, "1");
+        state.handle(Event::SpaceShown {
+            display: DisplayId(2),
+            space: SpaceId(21),
+        });
+        assert!(
+            state
+                .handle(Event::Request(Request::Focus(Direction::Left)))
+                .is_empty()
+        );
+        let mut state = two_displays("Elsewhere");
+        side_window(&mut state, 2);
+        placed(&mut state, 1, "1");
+        assert!(
+            state
+                .handle(Event::Request(Request::Focus(Direction::Left)))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_free_window_can_move_across_when_enabled() {
+        let mut state = two_displays("Side");
+        let mut file = state.file.clone();
+        file.navigation.move_cross_display = true;
+        state.handle(Event::LayoutFileChanged(file));
+        open(&mut state, 1);
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(1),
+            frame: rect(100, 100, 200, 200),
+        });
+        assert!(
+            !state
+                .handle(Event::Request(Request::Move(Direction::Left)))
+                .is_empty()
+        );
+        assert_eq!(state.windows[&WindowId(1)].space, SIDE_SPACE);
+    }
+}

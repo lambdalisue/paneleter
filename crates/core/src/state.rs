@@ -364,11 +364,13 @@ impl State {
                 }
             }
             Event::Request(Request::Move(direction)) => {
-                if let Some((window, space, panel, layout)) = self.focused_at_panel()
-                    && let Some(target) = layout.move_target(panel, direction)
-                {
-                    self.put(window, space, target);
-                    dirty.insert(space);
+                if let Some((window, space, panel, layout)) = self.focused_at_panel() {
+                    if let Some(target) = layout.move_target(panel, direction) {
+                        self.put(window, space, target);
+                        dirty.insert(space);
+                    } else if self.file.navigation.move_cross_display {
+                        return self.handle(Event::Request(Request::MoveDisplay(direction)));
+                    }
                 }
             }
             Event::Request(Request::Focus(direction)) => {
@@ -378,10 +380,13 @@ impl State {
                     focus = layout
                         .focus_target(self.file.grid, &occupied, panel, direction)
                         .and_then(|target| stacks[&target].last().map(|(_, w)| *w));
+                    if focus.is_none() && self.file.navigation.focus_cross_display {
+                        return self.handle(Event::Request(Request::FocusDisplay(direction)));
+                    }
                 }
             }
             Event::Request(Request::MoveDisplay(direction)) => {
-                if let Some((window, space, panel, layout)) = self.focused_in_panel()
+                if let Some((window, space, panel, layout)) = self.focused_at_panel()
                     && let Some(target) = self.display_toward(space, direction)
                     && let Some(screen) = self.screens.get(&target)
                     && let Some((_, target_layout)) = self.layout_of_space(screen.space)
@@ -395,13 +400,8 @@ impl State {
                 }
             }
             Event::Request(Request::FocusDisplay(direction)) => {
-                if let Some((_, space)) = self.focused_window()
-                    && let Some(target) = self.display_toward(space, direction)
-                    && let Some(&last) = self.last_focused.get(&target)
-                    && let Some(window) = self.windows.get(&last)
-                    && self.spaces.get(&window.space) == Some(&target)
-                {
-                    focus = Some(last);
+                if let Some((_, space)) = self.focused_window() {
+                    focus = self.focus_on_display(space, direction);
                 }
             }
             Event::Request(Request::LayoutUse(name)) => {
@@ -595,6 +595,24 @@ impl State {
         {
             self.last_focused.insert(display, window);
         }
+    }
+
+    fn focus_on_display(&self, space: SpaceId, direction: Direction) -> Option<WindowId> {
+        let target = self.display_toward(space, direction)?;
+        let shown = self.screens.get(&target)?.space;
+        if let Some(&last) = self.last_focused.get(&target)
+            && self
+                .windows
+                .get(&last)
+                .is_some_and(|window| window.space == shown)
+        {
+            return Some(last);
+        }
+        self.windows
+            .iter()
+            .filter(|(_, window)| window.space == shown)
+            .max_by_key(|(id, window)| (window.raised, **id))
+            .map(|(&id, _)| id)
     }
 
     /// The managed display next to the one showing `space`, in `direction`.
