@@ -373,7 +373,7 @@ impl State {
             }
             Event::Request(Request::Focus(direction)) => {
                 if let Some((_, space, panel, layout)) = self.focused_at_panel() {
-                    let stacks = self.stacks(space, layout);
+                    let stacks = self.focus_stacks(space, layout);
                     let occupied = stacks.keys().copied().collect();
                     focus = layout
                         .focus_target(self.file.grid, &occupied, panel, direction)
@@ -619,6 +619,30 @@ impl State {
                 && panel < layout.panels.len()
             {
                 stacks.entry(panel).or_default().push((window.raised, id));
+            }
+        }
+        for stack in stacks.values_mut() {
+            stack.sort();
+        }
+        stacks
+    }
+
+    fn focus_stacks(
+        &self,
+        space: SpaceId,
+        layout: &Layout,
+    ) -> BTreeMap<usize, Vec<(u64, WindowId)>> {
+        let mut stacks = self.stacks(space, layout);
+        if let Some((screen, _)) = self.layout_of_space(space) {
+            for (&id, window) in &self.windows {
+                if window.space == space
+                    && window.panel.is_none()
+                    && let Some(frame) = window.frame
+                    && let Some(panel) =
+                        layout.panel_at_center(self.file.grid, self.file.gap, screen.frame, frame)
+                {
+                    stacks.entry(panel).or_default().push((window.raised, id));
+                }
             }
         }
         for stack in stacks.values_mut() {

@@ -1234,3 +1234,30 @@ mod placement_toggle {
         );
     }
 }
+
+#[test]
+fn directional_focus_also_infers_unplaced_target_windows() {
+    let mut state = state();
+    for (id, frame) in [(1, rect(100, 100, 200, 200)), (2, rect(700, 100, 200, 200))] {
+        open(&mut state, id);
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(id),
+            frame,
+        });
+    }
+    assert_eq!(
+        state.handle(Event::Request(Request::Focus(Direction::Left))),
+        [Effect::Focus {
+            window: WindowId(1)
+        }]
+    );
+    focus(&mut state, 1);
+    assert_eq!(
+        state.handle(Event::Request(Request::Focus(Direction::Right))),
+        [Effect::Focus {
+            window: WindowId(2)
+        }]
+    );
+    assert_eq!(state.windows[&WindowId(1)].panel, None);
+    assert_eq!(state.windows[&WindowId(2)].panel, None);
+}
