@@ -300,6 +300,34 @@ impl Bounds {
     }
 }
 
+impl Layout {
+    /// The panel a window enters by when it arrives from another display
+    /// moving in `direction`: among the panels on the edge it crosses, the
+    /// one nearest across the direction to `from`, its panel on the display
+    /// it left.
+    pub fn entry_panel(&self, from: &Panel, direction: Direction, grid: Grid) -> Option<usize> {
+        let across = |panel: &Panel| match direction {
+            Direction::Left | Direction::Right => (2 * panel.y + panel.h, panel.y),
+            Direction::Up | Direction::Down => (2 * panel.x + panel.w, panel.x),
+        };
+        let (from_centre, _) = across(from);
+        self.panels
+            .iter()
+            .enumerate()
+            .filter(|(_, panel)| match direction {
+                Direction::Left => panel.x + panel.w == grid.cols,
+                Direction::Right => panel.x == 0,
+                Direction::Up => panel.y + panel.h == grid.rows,
+                Direction::Down => panel.y == 0,
+            })
+            .min_by_key(|(i, panel)| {
+                let (centre, start) = across(panel);
+                (centre.abs_diff(from_centre), start, *i)
+            })
+            .map(|(i, _)| i)
+    }
+}
+
 impl Stack {
     /// The frames of `count` windows sharing `area`, from the back window to
     /// the front one.

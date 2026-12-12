@@ -397,3 +397,194 @@ mod displays_and_spaces {
         );
     }
 }
+
+mod directions {
+    use super::*;
+
+    fn request(state: &mut State, request: Request) -> Vec<Effect> {
+        state.handle(Event::Request(request))
+    }
+
+    fn focused(window: u64) -> Effect {
+        Effect::Focus {
+            window: WindowId(window),
+        }
+    }
+
+    #[test]
+    fn move_sends_the_window_to_the_panel_beside() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            request(&mut state, Request::Move(Direction::Right)),
+            [set(1, rect(600, 0, 600, 900))]
+        );
+    }
+
+    #[test]
+    fn move_toward_the_edge_of_the_grid_does_nothing() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        assert_eq!(request(&mut state, Request::Move(Direction::Left)), []);
+    }
+
+    #[test]
+    fn move_leaves_a_window_outside_the_panels_alone() {
+        let mut state = state();
+        open(&mut state, 1);
+        assert_eq!(request(&mut state, Request::Move(Direction::Right)), []);
+    }
+
+    #[test]
+    fn focus_goes_to_the_front_window_of_the_panel_beside() {
+        let mut state = state();
+        placed(&mut state, 2, "2");
+        placed(&mut state, 3, "2");
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            request(&mut state, Request::Focus(Direction::Right)),
+            [focused(3)]
+        );
+    }
+
+    #[test]
+    fn focus_toward_no_window_does_nothing() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        assert_eq!(request(&mut state, Request::Focus(Direction::Right)), []);
+    }
+
+    #[test]
+    fn focus_from_a_window_outside_the_panels_does_nothing() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        open(&mut state, 2);
+        assert_eq!(request(&mut state, Request::Focus(Direction::Right)), []);
+    }
+}
+
+mod across_displays {
+    use super::*;
+
+    const SIDE: DisplayId = DisplayId(2);
+    const SIDE_SPACE: SpaceId = SpaceId(20);
+
+    /// The main display with a smaller one to its left.
+    fn two_displays(side_name: &str) -> State {
+        let src = CONFIG.replace(
+            "[layouts]",
+            "[displays.side]\nmatch = \"Side\"\nlayouts = [\"two\"]\n\n[layouts]",
+        );
+        let mut state = state_with(&src);
+        let mut side = display(SIDE, side_name, SIDE_SPACE);
+        side.frame = rect(-1000, 0, 1000, 800);
+        state.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "Main", SPACE),
+            side,
+        ]));
+        state
+    }
+
+    fn request(state: &mut State, request: Request) -> Vec<Effect> {
+        state.handle(Event::Request(request))
+    }
+
+    #[test]
+    fn move_display_enters_the_panel_on_the_near_edge_closest_to_where_the_window_was() {
+        let mut state = two_displays("Side");
+        placed(&mut state, 1, "3");
+        assert_eq!(
+            request(&mut state, Request::MoveDisplay(Direction::Left)),
+            [set(1, rect(-500, 400, 500, 400))]
+        );
+    }
+
+    #[test]
+    fn a_tie_on_the_near_edge_goes_to_the_upper_panel() {
+        let mut state = two_displays("Side");
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            request(&mut state, Request::MoveDisplay(Direction::Left)),
+            [set(1, rect(-500, 0, 500, 800))]
+        );
+    }
+
+    #[test]
+    fn the_window_left_behind_lets_the_others_regrow() {
+        let mut state = two_displays("Side");
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        assert_eq!(
+            request(&mut state, Request::MoveDisplay(Direction::Left)),
+            [
+                set(1, rect(600, 0, 600, 900)),
+                set(2, rect(-500, 400, 500, 400)),
+            ]
+        );
+    }
+
+    #[test]
+    fn move_display_toward_no_display_does_nothing() {
+        let mut state = two_displays("Side");
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            request(&mut state, Request::MoveDisplay(Direction::Right)),
+            []
+        );
+    }
+
+    #[test]
+    fn a_display_left_alone_is_no_destination() {
+        let mut state = two_displays("Elsewhere");
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            request(&mut state, Request::MoveDisplay(Direction::Left)),
+            []
+        );
+    }
+
+    #[test]
+    fn focus_display_returns_to_the_window_last_focused_there() {
+        let mut state = two_displays("Side");
+        state.handle(Event::WindowOpened {
+            window: WindowId(5),
+            space: SIDE_SPACE,
+        });
+        focus(&mut state, 5);
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            request(&mut state, Request::FocusDisplay(Direction::Left)),
+            [Effect::Focus {
+                window: WindowId(5)
+            }]
+        );
+    }
+
+    #[test]
+    fn focus_display_without_a_window_focused_there_does_nothing() {
+        let mut state = two_displays("Side");
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            request(&mut state, Request::FocusDisplay(Direction::Left)),
+            []
+        );
+    }
+
+    #[test]
+    fn focus_display_skips_a_window_that_has_since_left_that_display() {
+        let mut state = two_displays("Side");
+        state.handle(Event::WindowOpened {
+            window: WindowId(5),
+            space: SIDE_SPACE,
+        });
+        focus(&mut state, 5);
+        state.handle(Event::WindowSpaceChanged {
+            window: WindowId(5),
+            space: SPACE,
+        });
+        assert_eq!(
+            request(&mut state, Request::FocusDisplay(Direction::Left)),
+            []
+        );
+    }
+}

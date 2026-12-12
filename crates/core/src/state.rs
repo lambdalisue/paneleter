@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Config, Layout, Rect};
+use crate::geometry::{Bounds, nearest};
+use crate::{Config, Direction, Layout, Rect};
 
 /// A window, as the platform identifies it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -62,12 +63,17 @@ pub enum Event {
 pub enum Request {
     Place(String),
     LayoutUse(String),
+    Move(Direction),
+    Focus(Direction),
+    MoveDisplay(Direction),
+    FocusDisplay(Direction),
 }
 
 /// What the platform is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     SetFrame { window: WindowId, frame: Rect },
+    Focus { window: WindowId },
 }
 
 /// A display as paneleter tracks it.
@@ -78,6 +84,8 @@ struct Screen {
     /// The layout in effect, or `None` when no entry of the layout file
     /// applies to the display and paneleter leaves it alone.
     layout: Option<String>,
+    /// The Space the display is showing.
+    space: SpaceId,
 }
 
 #[derive(Debug, Clone)]
@@ -101,6 +109,8 @@ pub struct State {
     spaces: BTreeMap<SpaceId, DisplayId>,
     windows: BTreeMap<WindowId, Window>,
     focused: Option<WindowId>,
+    /// The window last focused on each display.
+    last_focused: BTreeMap<DisplayId, WindowId>,
     /// The frame last requested for each window, so an unchanged frame is
     /// not sent again.
     frames: BTreeMap<WindowId, Rect>,
@@ -119,6 +129,7 @@ impl State {
             spaces: BTreeMap::new(),
             windows: BTreeMap::new(),
             focused: None,
+            last_focused: BTreeMap::new(),
             frames: BTreeMap::new(),
             pending: BTreeSet::new(),
             clock: 0,
@@ -127,6 +138,7 @@ impl State {
 
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
         let mut dirty = BTreeSet::new();
+        let mut focus = None;
         match event {
             Event::DisplaysChanged(displays) => {
                 let previous = std::mem::take(&mut self.screens);
@@ -139,6 +151,7 @@ impl State {
                             name: info.name,
                             frame: info.frame,
                             layout,
+                            space: info.space,
                         },
                     );
                     self.spaces.insert(info.space, info.id);
@@ -147,6 +160,9 @@ impl State {
             }
             Event::SpaceShown { display, space } => {
                 self.spaces.insert(space, display);
+                if let Some(screen) = self.screens.get_mut(&display) {
+                    screen.space = space;
+                }
                 dirty.insert(space);
             }
             Event::WindowOpened { window, space } => {
@@ -175,6 +191,9 @@ impl State {
                 if let Some(focused) = self.windows.get_mut(&window) {
                     focused.raised = self.clock;
                     dirty.insert(focused.space);
+                    if let Some(&display) = self.spaces.get(&focused.space) {
+                        self.last_focused.insert(display, window);
+                    }
                 }
             }
             Event::WindowMoved { window, .. } => {
@@ -220,6 +239,50 @@ impl State {
                     dirty.insert(space);
                 }
             }
+            Event::Request(Request::Move(direction)) => {
+                if let Some((window, space, panel, layout)) = self.focused_in_panel()
+                    && let Some(target) = layout.move_target(panel, direction)
+                {
+                    self.put(window, space, target);
+                    dirty.insert(space);
+                }
+            }
+            Event::Request(Request::Focus(direction)) => {
+                if let Some((_, space, panel, layout)) = self.focused_in_panel() {
+                    let stacks = self.stacks(space, layout);
+                    let occupied = stacks.keys().copied().collect();
+                    focus = layout
+                        .focus_target(self.config.grid, &occupied, panel, direction)
+                        .and_then(|target| stacks[&target].last().map(|(_, w)| *w));
+                }
+            }
+            Event::Request(Request::MoveDisplay(direction)) => {
+                if let Some((window, space, panel, layout)) = self.focused_in_panel()
+                    && let Some(target) = self.display_toward(space, direction)
+                    && let Some(screen) = self.screens.get(&target)
+                    && let Some((_, target_layout)) = self.layout_of_space(screen.space)
+                    && let Some(entry) = target_layout.entry_panel(
+                        &layout.panels[panel],
+                        direction,
+                        self.config.grid,
+                    )
+                {
+                    let target_space = screen.space;
+                    self.put(window, target_space, entry);
+                    dirty.insert(space);
+                    dirty.insert(target_space);
+                }
+            }
+            Event::Request(Request::FocusDisplay(direction)) => {
+                if let Some((_, space)) = self.focused_window()
+                    && let Some(target) = self.display_toward(space, direction)
+                    && let Some(&last) = self.last_focused.get(&target)
+                    && let Some(window) = self.windows.get(&last)
+                    && self.spaces.get(&window.space) == Some(&target)
+                {
+                    focus = Some(last);
+                }
+            }
             Event::Request(Request::LayoutUse(name)) => {
                 if let Some((_, space)) = self.focused_window()
                     && let Some(&display) = self.spaces.get(&space)
@@ -247,6 +310,7 @@ impl State {
         effects
             .into_iter()
             .map(|(window, frame)| Effect::SetFrame { window, frame })
+            .chain(focus.map(|window| Effect::Focus { window }))
             .collect()
     }
 
@@ -259,6 +323,54 @@ impl State {
             Some(kept) if entry.layouts.contains(&kept) => Some(kept),
             _ => entry.layouts.first().cloned(),
         }
+    }
+
+    /// The focused window, its Space, and its panel in the layout in effect
+    /// there, when it sits in one.
+    fn focused_in_panel(&self) -> Option<(WindowId, SpaceId, usize, &Layout)> {
+        let (window, space) = self.focused_window()?;
+        let (_, layout) = self.layout_of_space(space)?;
+        let panel = self.windows[&window].panel?;
+        (panel < layout.panels.len()).then_some((window, space, panel, layout))
+    }
+
+    /// Sends `window` to `panel` on `space`, in front of the windows there.
+    fn put(&mut self, window: WindowId, space: SpaceId, panel: usize) {
+        self.clock += 1;
+        let moved = self.windows.get_mut(&window).expect("known window");
+        moved.space = space;
+        moved.panel = Some(panel);
+        moved.raised = self.clock;
+    }
+
+    /// The managed display next to the one showing `space`, in `direction`.
+    fn display_toward(&self, space: SpaceId, direction: Direction) -> Option<DisplayId> {
+        let from = *self.spaces.get(&space)?;
+        let bounds: BTreeMap<DisplayId, Bounds> = self
+            .screens
+            .iter()
+            .filter(|(id, screen)| **id == from || screen.layout.is_some())
+            .map(|(id, screen)| (*id, screen.frame.into()))
+            .collect();
+        nearest(&bounds, from, direction, true)
+    }
+
+    /// The windows in each panel of `space` that `layout` has, from back to
+    /// front.
+    fn stacks(&self, space: SpaceId, layout: &Layout) -> BTreeMap<usize, Vec<(u64, WindowId)>> {
+        let mut stacks: BTreeMap<usize, Vec<(u64, WindowId)>> = BTreeMap::new();
+        for (&id, window) in &self.windows {
+            if window.space == space
+                && let Some(panel) = window.panel
+                && panel < layout.panels.len()
+            {
+                stacks.entry(panel).or_default().push((window.raised, id));
+            }
+        }
+        for stack in stacks.values_mut() {
+            stack.sort();
+        }
+        stacks
     }
 
     fn focused_window(&self) -> Option<(WindowId, SpaceId)> {
@@ -277,20 +389,11 @@ impl State {
         let Some((screen, layout)) = self.layout_of_space(space) else {
             return Vec::new();
         };
-        let mut stacks: BTreeMap<usize, Vec<(u64, WindowId)>> = BTreeMap::new();
-        for (&id, window) in &self.windows {
-            if window.space == space
-                && let Some(panel) = window.panel
-                && panel < layout.panels.len()
-            {
-                stacks.entry(panel).or_default().push((window.raised, id));
-            }
-        }
+        let stacks = self.stacks(space, layout);
         let occupied: BTreeSet<usize> = stacks.keys().copied().collect();
         let areas = layout.areas(self.config.grid, self.config.gap, screen.frame, &occupied);
         let mut changed = Vec::new();
-        for (panel, mut stack) in stacks {
-            stack.sort();
+        for (panel, stack) in stacks {
             let frames = self.config.stack.cascade(areas[&panel], stack.len());
             for ((_, window), frame) in stack.into_iter().zip(frames) {
                 if self.frames.get(&window) != Some(&frame) {
