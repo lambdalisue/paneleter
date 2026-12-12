@@ -248,3 +248,139 @@ mod cascade {
         assert_eq!(stack(0, 4).cascade(AREA, 2), [AREA, AREA]);
     }
 }
+
+mod direction {
+    use super::*;
+
+    // A 3x3 grid of 1x1 panels, numbered like a phone keypad:
+    //
+    //   1 2 3
+    //   4 5 6
+    //   7 8 9
+    fn keypad(gravity: &str) -> String {
+        let panels: Vec<String> = (0..9)
+            .map(|i| format!("{{ x = {}, y = {}, w = 1, h = 1 }}", i % 3, i / 3))
+            .collect();
+        format!(
+            "cols = 3\nrows = 3\ngravity = \"{gravity}\"\n[layouts]\nl = [\n{}\n]",
+            panels.join(",\n")
+        )
+    }
+
+    fn move_from(src: &str, number: usize, direction: Direction) -> Option<usize> {
+        let config = load(src);
+        config.layouts["l"]
+            .move_target(config.grid, number - 1, direction)
+            .map(|index| index + 1)
+    }
+
+    fn focus_from(
+        src: &str,
+        occupied: &[usize],
+        number: usize,
+        direction: Direction,
+    ) -> Option<usize> {
+        let config = load(src);
+        let occupied: BTreeSet<usize> = occupied.iter().map(|n| n - 1).collect();
+        config.layouts["l"]
+            .focus_target(config.grid, &occupied, number - 1, direction)
+            .map(|index| index + 1)
+    }
+
+    mod moving {
+        use super::*;
+
+        #[test]
+        fn a_window_moves_to_the_panel_beside_in_each_direction() {
+            let src = keypad("down");
+            assert_eq!(move_from(&src, 5, Direction::Left), Some(4));
+            assert_eq!(move_from(&src, 5, Direction::Right), Some(6));
+            assert_eq!(move_from(&src, 5, Direction::Up), Some(2));
+            assert_eq!(move_from(&src, 5, Direction::Down), Some(8));
+        }
+
+        #[test]
+        fn a_window_stays_at_the_edge_of_the_grid() {
+            assert_eq!(move_from(&keypad("down"), 6, Direction::Right), None);
+            assert_eq!(move_from(&keypad("down"), 2, Direction::Up), None);
+        }
+
+        #[test]
+        fn the_nearest_panel_beside_wins() {
+            let src = "cols = 3\nrows = 1\n[layouts]\nl = [{ x = 0, y = 0, w = 1, h = 1 }, { x = 2, y = 0, w = 1, h = 1 }, { x = 1, y = 0, w = 1, h = 1 }]";
+            assert_eq!(move_from(src, 1, Direction::Right), Some(3));
+        }
+
+        #[test]
+        fn a_window_does_not_move_diagonally() {
+            let src = "cols = 2\nrows = 2\n[layouts]\nl = [{ x = 0, y = 1, w = 1, h = 1 }, { x = 1, y = 0, w = 1, h = 1 }]";
+            assert_eq!(move_from(src, 1, Direction::Right), None);
+            assert_eq!(move_from(src, 1, Direction::Up), None);
+        }
+
+        #[test]
+        fn empty_and_borrowed_panels_are_destinations() {
+            // Panel 2 is empty and borrowed by panel 1 when 1 alone is
+            // occupied; moving ignores occupancy altogether.
+            assert_eq!(move_from(&keypad("down"), 1, Direction::Down), Some(4));
+        }
+
+        #[test]
+        fn among_panels_equally_near_the_one_sharing_more_span_wins() {
+            let src = "cols = 2\nrows = 3\n[layouts]\nl = [{ x = 0, y = 0, w = 1, h = 3 }, { x = 1, y = 0, w = 1, h = 1 }, { x = 1, y = 1, w = 1, h = 2 }]";
+            assert_eq!(move_from(src, 1, Direction::Right), Some(3));
+        }
+
+        #[test]
+        fn among_panels_sharing_as_much_span_the_upper_or_left_one_wins() {
+            let src = "cols = 2\nrows = 2\n[layouts]\nl = [{ x = 0, y = 0, w = 1, h = 2 }, { x = 1, y = 1, w = 1, h = 1 }, { x = 1, y = 0, w = 1, h = 1 }]";
+            assert_eq!(move_from(src, 1, Direction::Right), Some(3));
+            let src = "cols = 2\nrows = 2\n[layouts]\nl = [{ x = 0, y = 0, w = 2, h = 1 }, { x = 1, y = 1, w = 1, h = 1 }, { x = 0, y = 1, w = 1, h = 1 }]";
+            assert_eq!(move_from(src, 1, Direction::Down), Some(3));
+        }
+
+        #[test]
+        fn overlapping_panels_are_compared_by_their_centres() {
+            let src = "cols = 3\nrows = 1\n[layouts]\nl = [{ x = 0, y = 0, w = 2, h = 1 }, { x = 1, y = 0, w = 2, h = 1 }]";
+            assert_eq!(move_from(src, 1, Direction::Right), Some(2));
+            assert_eq!(move_from(src, 2, Direction::Left), Some(1));
+            assert_eq!(move_from(src, 1, Direction::Left), None);
+        }
+    }
+
+    mod focusing {
+        use super::*;
+
+        #[test]
+        fn focus_skips_empty_panels() {
+            let src = keypad("none");
+            assert_eq!(focus_from(&src, &[4, 6], 4, Direction::Right), Some(6));
+        }
+
+        #[test]
+        fn focus_judges_panels_by_the_area_they_have_grown_to() {
+            // Panel 1 grows down over 4 and 7, so it lies beside 9 to the
+            // left; panel 5 does not grow and is nearer, but not beside.
+            let src = keypad("down").replace(
+                "{ x = 1, y = 1, w = 1, h = 1 }",
+                "{ x = 1, y = 1, w = 1, h = 1, gravity = \"none\" }",
+            );
+            assert_eq!(focus_from(&src, &[1, 5, 9], 9, Direction::Left), Some(1));
+        }
+
+        #[test]
+        fn focus_falls_back_to_the_nearest_window_in_that_direction() {
+            let src = keypad("none");
+            assert_eq!(focus_from(&src, &[3, 7], 7, Direction::Right), Some(3));
+            assert_eq!(focus_from(&src, &[2, 3, 7], 7, Direction::Up), Some(2));
+        }
+
+        #[test]
+        fn focus_stays_when_no_window_lies_in_that_direction() {
+            assert_eq!(
+                focus_from(&keypad("none"), &[3, 7], 3, Direction::Right),
+                None
+            );
+        }
+    }
+}
