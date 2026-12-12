@@ -71,7 +71,7 @@ fn an_error_from_the_daemon_is_returned() {
     });
     assert_eq!(
         exchange(client, "swap"),
-        Err("runs `swap`, which is not a command for the daemon".into())
+        Err("runs `swap`, which needs a direction".into())
     );
     server.join().expect("server");
 }

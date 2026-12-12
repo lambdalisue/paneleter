@@ -1398,3 +1398,81 @@ mod navigation_crossing {
         assert_eq!(state.windows[&WindowId(1)].space, SIDE_SPACE);
     }
 }
+
+mod window_swapping {
+    use super::across_displays::{SIDE_SPACE, two_displays};
+    use super::*;
+
+    fn swap(state: &mut State, direction: &str) -> Vec<Effect> {
+        state.handle(Event::Request(format!("swap {direction}").parse().unwrap()))
+    }
+
+    #[test]
+    fn swaps_the_focused_window_with_the_front_window_of_the_neighboring_stack() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "2");
+        placed(&mut state, 3, "2");
+        focus(&mut state, 1);
+        assert!(!swap(&mut state, "right").is_empty());
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(1));
+        assert_eq!(state.windows[&WindowId(3)].panel, Some(0));
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(1));
+        assert_eq!(state.focused, Some(WindowId(1)));
+    }
+
+    #[test]
+    fn an_empty_target_is_a_move_and_the_edge_is_a_no_op_by_default() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        assert!(!swap(&mut state, "right").is_empty());
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(1));
+        assert!(swap(&mut state, "right").is_empty());
+    }
+
+    #[test]
+    fn free_source_and_target_windows_are_inferred_and_keep_their_restore_frames() {
+        let mut state = state();
+        for (id, frame) in [(1, rect(100, 100, 200, 200)), (2, rect(700, 100, 200, 200))] {
+            open(&mut state, id);
+            state.handle(Event::WindowFrameObserved {
+                window: WindowId(id),
+                frame,
+            });
+        }
+        focus(&mut state, 1);
+        swap(&mut state, "right");
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(1));
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(0));
+        assert_eq!(
+            state.handle(Event::Request(Request::TogglePlacement)),
+            [set(1, rect(100, 100, 200, 200))]
+        );
+    }
+
+    #[test]
+    fn crossing_displays_uses_the_move_preference_and_swaps_both_spaces() {
+        for allowed in [false, true] {
+            let mut state = two_displays("Side");
+            state.handle(Event::WindowOpened {
+                window: WindowId(2),
+                space: SIDE_SPACE,
+            });
+            focus(&mut state, 2);
+            place(&mut state, "2");
+            placed(&mut state, 1, "1");
+            let mut file = state.file.clone();
+            file.navigation.move_cross_display = allowed;
+            state.handle(Event::LayoutFileChanged(file));
+            swap(&mut state, "left");
+            assert_eq!(
+                state.windows[&WindowId(1)].space,
+                if allowed { SIDE_SPACE } else { SPACE }
+            );
+            assert_eq!(
+                state.windows[&WindowId(2)].space,
+                if allowed { SPACE } else { SIDE_SPACE }
+            );
+        }
+    }
+}

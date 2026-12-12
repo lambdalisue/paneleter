@@ -84,6 +84,7 @@ pub enum Request {
     FocusPanel(String),
     FocusStack(StackDirection),
     Move(Direction),
+    Swap(Direction),
     Focus(Direction),
     MoveDisplay(Direction),
     FocusDisplay(Direction),
@@ -361,6 +362,40 @@ impl State {
                 {
                     let next = entry.layouts[(index + 1) % entry.layouts.len()].clone();
                     return self.handle(Event::Request(Request::LayoutUse(next)));
+                }
+            }
+            Event::Request(Request::Swap(direction)) => {
+                if let Some((window, space, panel, layout)) = self.focused_at_panel() {
+                    let destination = layout
+                        .move_target(panel, direction)
+                        .map(|target| (space, target))
+                        .or_else(|| {
+                            if !self.file.navigation.move_cross_display {
+                                return None;
+                            }
+                            let display = self.display_toward(space, direction)?;
+                            let target_space = self.screens.get(&display)?.space;
+                            let (_, target_layout) = self.layout_of_space(target_space)?;
+                            let target = target_layout.entry_panel(
+                                &layout.panels[panel],
+                                direction,
+                                self.file.grid,
+                            )?;
+                            Some((target_space, target))
+                        });
+                    if let Some((target_space, target)) = destination {
+                        let other = self.layout_of_space(target_space).and_then(|(_, layout)| {
+                            self.focus_stacks(target_space, layout)
+                                .get(&target)
+                                .and_then(|stack| stack.last().map(|(_, id)| *id))
+                        });
+                        if let Some(other) = other {
+                            self.put(other, space, panel);
+                        }
+                        self.put(window, target_space, target);
+                        dirty.insert(space);
+                        dirty.insert(target_space);
+                    }
                 }
             }
             Event::Request(Request::Move(direction)) => {

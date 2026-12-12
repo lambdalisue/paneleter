@@ -21,6 +21,7 @@ nothing.
 | `toggle` | Places a free window at its center, or restores a placed window to its free frame |
 | `place --center` | Places the window in the panel at its center |
 | `place <panel>` | Sends the window to a panel, named by its number or alias |
+| `swap <direction>` | Exchanges the focused window with the front window in the neighboring panel |
 | `move <direction>` | Sends the window to the panel next to its own |
 | `move display <direction>` | Sends the window to the display next to its own |
 | `focus stack <next/previous>` | Focuses the next or previous window in the same panel |
@@ -116,3 +117,15 @@ layouts keeps that original frame. Moving a window manually releases it;
 its next placement records its new free frame. Restoring a window reflows
 the other windows that shared its panel. If the original frame could not be
 read, a placed window stays assigned.
+
+## Swapping windows
+
+`swap <direction>` uses the same neighboring panel as `move`. It exchanges
+the focused window with the front window there, leaving the other windows
+in each stack in place. An empty destination acts like a move. The focused
+window keeps the focus. Unplaced source and destination windows use the
+panels at their centers; swapping places them in the destination panels.
+The original free frames remain available through `toggle`.
+
+`navigation.move_cross_display` also controls whether a swap may continue
+to the neighboring display when no panel is available on the current one.

@@ -224,6 +224,7 @@ mod commands {
             ("place 1", Request::Place("1".into())),
             ("place main", Request::Place("main".into())),
             ("move left", Request::Move(Direction::Left)),
+            ("swap left", Request::Swap(Direction::Left)),
             ("move right", Request::Move(Direction::Right)),
             ("move up", Request::Move(Direction::Up)),
             ("move down", Request::Move(Direction::Down)),
@@ -280,8 +281,8 @@ mod commands {
     #[test]
     fn an_unknown_command_is_an_error() {
         assert_eq!(
-            command_error("swap left"),
-            "runs `swap left`, which is not a command for the daemon"
+            command_error("rotate left"),
+            "runs `rotate left`, which is not a command for the daemon"
         );
         assert_eq!(
             command_error("layout list"),

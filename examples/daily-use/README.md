@@ -40,6 +40,11 @@ uses the panel at its center as its starting panel. Ctrl + Alt + Return
 window it restores the original position and size and releases the panel. Arrow keys
 with the same modifiers navigate between displays.
 
+Shift + Alt + hjkl swaps the focused window with the front window in the
+neighboring panel. An empty panel acts like a move. This follows
+`navigation.move_cross_display`, so swaps stay on the current display by
+default.
+
 Alt + n and Alt + p cycle forward and backward through windows in the
 current panel, in placement order, wrapping at either end.
 

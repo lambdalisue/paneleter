@@ -112,7 +112,7 @@ A table of independent boolean settings:
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `focus_cross_display` | `true` | `focus <direction>` continues to a neighboring display when there is no focus destination on the current display |
-| `move_cross_display` | `false` | `move <direction>` continues to a neighboring display when there is no panel in that direction |
+| `move_cross_display` | `false` | `move <direction>` and `swap <direction>` continue to a neighboring display when there is no panel in that direction |
 
 For example, to keep both kinds of navigation on the current display:
 
