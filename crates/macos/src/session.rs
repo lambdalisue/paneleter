@@ -142,7 +142,9 @@ impl Session {
     }
 
     fn handle(&mut self, event: Event) {
+        tracing::debug!(?event, "handling");
         for effect in self.state.handle(event) {
+            tracing::debug!(?effect, "applying");
             self.apply(effect);
         }
     }
