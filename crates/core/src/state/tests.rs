@@ -450,10 +450,10 @@ mod across_displays {
     use super::*;
 
     const SIDE: DisplayId = DisplayId(2);
-    const SIDE_SPACE: SpaceId = SpaceId(20);
+    pub(super) const SIDE_SPACE: SpaceId = SpaceId(20);
 
     /// The main display with a smaller one to its left.
-    fn two_displays(side_name: &str) -> State {
+    pub(super) fn two_displays(side_name: &str) -> State {
         let src = CONFIG.replace(
             "[layouts]",
             "[displays.side]\nmatch = \"Side\"\nlayouts = [\"two\"]\n\n[layouts]",
@@ -568,6 +568,52 @@ mod across_displays {
         assert_eq!(
             request(&mut state, Request::FocusDisplay(Direction::Left)),
             []
+        );
+    }
+}
+
+mod focus_history {
+    use super::across_displays::{SIDE_SPACE, two_displays};
+    use super::*;
+
+    #[test]
+    fn a_focused_window_sent_to_another_display_is_the_one_focus_returns_to_there() {
+        let mut state = two_displays("Side");
+        state.handle(Event::WindowOpened {
+            window: WindowId(5),
+            space: SIDE_SPACE,
+        });
+        focus(&mut state, 5);
+        placed(&mut state, 1, "1");
+        state.handle(Event::Request(Request::MoveDisplay(Direction::Left)));
+        open(&mut state, 2);
+        assert_eq!(
+            state.handle(Event::Request(Request::FocusDisplay(Direction::Left))),
+            [Effect::Focus {
+                window: WindowId(1)
+            }]
+        );
+    }
+
+    #[test]
+    fn a_focused_window_the_system_moves_to_another_display_is_the_one_focus_returns_to_there() {
+        let mut state = two_displays("Side");
+        state.handle(Event::WindowOpened {
+            window: WindowId(5),
+            space: SIDE_SPACE,
+        });
+        focus(&mut state, 5);
+        open(&mut state, 1);
+        state.handle(Event::WindowSpaceChanged {
+            window: WindowId(1),
+            space: SIDE_SPACE,
+        });
+        open(&mut state, 2);
+        assert_eq!(
+            state.handle(Event::Request(Request::FocusDisplay(Direction::Left))),
+            [Effect::Focus {
+                window: WindowId(1)
+            }]
         );
     }
 }

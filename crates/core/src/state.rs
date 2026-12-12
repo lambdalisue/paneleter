@@ -188,10 +188,8 @@ impl State {
                 if let Some(focused) = self.windows.get_mut(&window) {
                     focused.raised = self.clock;
                     dirty.insert(focused.space);
-                    if let Some(&display) = self.spaces.get(&focused.space) {
-                        self.last_focused.insert(display, window);
-                    }
                 }
+                self.note_focus(window);
             }
             Event::WindowMoved { window, .. } => {
                 if let Some(moved) = self.windows.get_mut(&window)
@@ -206,6 +204,9 @@ impl State {
                     dirty.insert(moved.space);
                     dirty.insert(space);
                     moved.space = space;
+                }
+                if self.focused == Some(window) {
+                    self.note_focus(window);
                 }
             }
             Event::LayoutFileChanged(file) => {
@@ -334,6 +335,19 @@ impl State {
         moved.space = space;
         moved.panel = Some(panel);
         moved.raised = self.clock;
+        if self.focused == Some(window) {
+            self.note_focus(window);
+        }
+    }
+
+    /// Records `window`, which has the focus, as the window last focused on
+    /// the display it is now on.
+    fn note_focus(&mut self, window: WindowId) {
+        if let Some(focused) = self.windows.get(&window)
+            && let Some(&display) = self.spaces.get(&focused.space)
+        {
+            self.last_focused.insert(display, window);
+        }
     }
 
     /// The managed display next to the one showing `space`, in `direction`.

@@ -389,6 +389,19 @@ mod cascade_limits {
     use super::*;
 
     #[test]
+    fn an_offset_beyond_the_range_of_a_coordinate_is_reduced_as_well() {
+        let area = rect(0, 0, 600, 400);
+        let frames = Stack {
+            offset: u32::MAX,
+            depth: 4,
+        }
+        .cascade(area, 2);
+        assert!(frames[0].x < frames[1].x, "{frames:?}");
+        assert!(frames[1].x + frames[1].w <= area.x + area.w, "{frames:?}");
+        assert!(frames[1].w > 0 && frames[1].h > 0, "{frames:?}");
+    }
+
+    #[test]
     fn an_offset_too_large_for_the_area_is_reduced_so_every_window_keeps_a_size() {
         let area = rect(0, 0, 600, 400);
         let frames = Stack {
@@ -405,5 +418,38 @@ mod cascade_limits {
             frames[0].x < frames[1].x && frames[1].x < frames[2].x,
             "{frames:?}"
         );
+    }
+}
+
+mod gap_limits {
+    use super::*;
+
+    fn inside(area: Rect, screen: Rect) -> bool {
+        area.w > 0
+            && area.h > 0
+            && area.x >= screen.x
+            && area.y >= screen.y
+            && area.x + area.w <= screen.x + screen.w
+            && area.y + area.h <= screen.y + screen.h
+    }
+
+    #[test]
+    fn an_outer_gap_too_large_for_the_screen_still_leaves_the_panel_a_size() {
+        let screen = rect(0, 0, 150, 150);
+        let src = "cols = 1\nrows = 1\ngap = 100\n[layouts]\nl = [{ x = 0, y = 0, w = 1, h = 1 }]";
+        let found = areas(src, screen, &[1]);
+        assert!(inside(found[0].1, screen), "{found:?}");
+    }
+
+    #[test]
+    fn an_inner_gap_too_large_for_the_screen_still_leaves_every_panel_a_size() {
+        let screen = rect(0, 0, 300, 300);
+        let src = "cols = 3\nrows = 1\ngap = { outer = 0, inner = 400 }\n[layouts]\nl = [\n{ x = 0, y = 0, w = 1, h = 1 },\n{ x = 1, y = 0, w = 1, h = 1 },\n{ x = 2, y = 0, w = 1, h = 1 },\n]";
+        let found = areas(src, screen, &[1, 2, 3]);
+        for (_, area) in &found {
+            assert!(inside(*area, screen), "{found:?}");
+        }
+        assert!(found[0].1.x + found[0].1.w <= found[1].1.x, "{found:?}");
+        assert!(found[1].1.x + found[1].1.w <= found[2].1.x, "{found:?}");
     }
 }

@@ -89,18 +89,8 @@ impl Layout {
 }
 
 fn to_pixels(cells: Cells, grid: Grid, gap: Gap, screen: Rect) -> Rect {
-    let across = Axis {
-        start: screen.x,
-        length: screen.w,
-        count: grid.cols,
-        gap,
-    };
-    let down = Axis {
-        start: screen.y,
-        length: screen.h,
-        count: grid.rows,
-        gap,
-    };
+    let across = Axis::new(screen.x, screen.w, grid.cols, gap);
+    let down = Axis::new(screen.y, screen.h, grid.rows, gap);
     let (x, w) = across.span(cells.x, cells.w);
     let (y, h) = down.span(cells.y, cells.h);
     Rect { x, y, w, h }
@@ -111,23 +101,45 @@ struct Axis {
     start: i32,
     length: i32,
     count: u32,
-    gap: Gap,
+    outer: f64,
+    inner: f64,
 }
 
 impl Axis {
+    /// Gaps may take at most half of the length, and are scaled down
+    /// together when they would take more, so a gap too large for a small
+    /// screen still leaves every cell a size instead of a zero or negative
+    /// one.
+    fn new(start: i32, length: i32, count: u32, gap: Gap) -> Self {
+        let (mut outer, mut inner) = (f64::from(gap.outer), f64::from(gap.inner));
+        let total = 2.0 * outer + f64::from(count.saturating_sub(1)) * inner;
+        let allowed = f64::from(length.max(0)) / 2.0;
+        if total > allowed {
+            let scale = allowed / total;
+            outer *= scale;
+            inner *= scale;
+        }
+        Axis {
+            start,
+            length,
+            count,
+            outer,
+            inner,
+        }
+    }
+
     /// Where cell line `line` falls, counting the inner gap after each cell
     /// as part of it. Lines are rounded one by one, so leftover pixels are
     /// spread over the cells and adjacent panels share their edges.
     fn line(&self, line: u32) -> i32 {
-        let outer = f64::from(self.gap.outer);
-        let inner = f64::from(self.gap.inner);
-        let pitch = (f64::from(self.length) - 2.0 * outer + inner) / f64::from(self.count);
-        self.start + (outer + f64::from(line) * pitch).round() as i32
+        let pitch =
+            (f64::from(self.length) - 2.0 * self.outer + self.inner) / f64::from(self.count);
+        self.start + (self.outer + f64::from(line) * pitch).round() as i32
     }
 
     fn span(&self, first: u32, cells: u32) -> (i32, i32) {
         let start = self.line(first);
-        let end = self.line(first + cells) - self.gap.inner as i32;
+        let end = self.line(first + cells) - self.inner.round() as i32;
         (start, end - start)
     }
 }
@@ -340,7 +352,7 @@ impl Stack {
         let limit = (area.w.min(area.h).max(0) / 2)
             .checked_div(steps)
             .unwrap_or(0);
-        let offset = (self.offset as i32).min(limit);
+        let offset = i32::try_from(self.offset).unwrap_or(i32::MAX).min(limit);
         let shrink = offset * steps;
         (0..count)
             .map(|i| {
