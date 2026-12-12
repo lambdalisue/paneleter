@@ -1,0 +1,19 @@
+[package]
+name = "paneleter-macos"
+description = "The macOS layer of paneleter: reports window events and carries out frame changes through Accessibility"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+paneleter-core = { path = "../core" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+thiserror = "2.0.21"
+objc2 = "0.6.5"
+objc2-foundation = "0.3.2"
+objc2-app-kit = "0.3.2"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-application-services = "0.3.2"
