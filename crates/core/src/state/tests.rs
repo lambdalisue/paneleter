@@ -1476,3 +1476,47 @@ mod window_swapping {
         }
     }
 }
+
+mod placement_indicators {
+    use super::*;
+
+    #[test]
+    fn distinguishes_assigned_and_free_windows_and_tracks_focus_without_using_their_frames() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        open(&mut state, 2);
+        let status = state.window_statuses();
+        assert_eq!(status[0].window, WindowId(1));
+        assert_eq!(status[0].panel, Some(2));
+        assert!(!status[0].focused);
+        assert!(status[0].shown);
+        assert_eq!(status[1].panel, None);
+        assert!(status[1].focused);
+        state.handle(Event::WindowMoved {
+            window: WindowId(1),
+            frame: SCREEN,
+        });
+        assert_eq!(state.window_statuses()[0].panel, None);
+        state.handle(Event::WindowClosed {
+            window: WindowId(1),
+        });
+        assert_eq!(state.window_statuses().len(), 1);
+    }
+
+    #[test]
+    fn windows_on_hidden_spaces_or_unmanaged_displays_are_not_shown() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.handle(Event::SpaceShown {
+            display: MAIN,
+            space: SpaceId(11),
+        });
+        assert!(!state.window_statuses()[0].shown);
+        state.handle(Event::DisplaysChanged(vec![display(
+            MAIN,
+            "Unmanaged",
+            SPACE,
+        )]));
+        assert!(!state.window_statuses()[0].shown);
+    }
+}

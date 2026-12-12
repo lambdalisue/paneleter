@@ -2,6 +2,8 @@
 //! window frames through the Accessibility API, which needs nothing more
 //! than the Accessibility permission.
 
+#[cfg(any(test, target_os = "macos"))]
+mod indicator_geometry;
 mod key_codes;
 mod own_frames;
 #[cfg(any(test, target_os = "macos"))]
@@ -19,6 +21,8 @@ mod file_watch;
 #[cfg(target_os = "macos")]
 mod hotkeys;
 #[cfg(target_os = "macos")]
+mod indicators;
+#[cfg(target_os = "macos")]
 mod observer;
 #[cfg(target_os = "macos")]
 mod run_loop;
@@ -26,6 +30,8 @@ mod run_loop;
 mod session;
 #[cfg(target_os = "macos")]
 mod spaces;
+#[cfg(target_os = "macos")]
+mod window_info;
 
 #[cfg(target_os = "macos")]
 pub use applications::*;

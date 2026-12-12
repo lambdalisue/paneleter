@@ -6,12 +6,10 @@ use crate::screen_frame::{AppKitFrame, exclude_menu_bar, work_area};
 use crate::spaces::shown_spaces;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
-use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use objc2_core_graphics::{
     CGDirectDisplayID, CGDisplayBounds, CGDisplayChangeSummaryFlags,
     CGDisplayRegisterReconfigurationCallback, CGDisplayRemoveReconfigurationCallback, CGError,
-    CGGetActiveDisplayList, CGWindowListCopyWindowInfo, CGWindowListOption, kCGMainMenuWindowLevel,
-    kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowOwnerName,
+    CGGetActiveDisplayList, kCGMainMenuWindowLevel,
 };
 use objc2_foundation::{NSNumber, ns_string};
 use paneleter_core::{DisplayId, DisplayInfo, Rect};
@@ -94,56 +92,12 @@ pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
 /// visibleFrame omits secondary menu bars when displays share Spaces.
 /// Window Server reports their actual on-screen bounds even in that mode.
 fn menu_bars() -> Vec<Rect> {
-    let Some(windows) =
-        CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID)
-    else {
-        return Vec::new();
-    };
-    // SAFETY: this API returns an array of Core Foundation dictionaries.
-    let windows: CFRetained<CFArray<CFType>> = unsafe { CFRetained::cast_unchecked(windows) };
-    windows
+    crate::window_info::on_screen_windows()
         .into_iter()
-        .filter_map(|window| {
-            let window = window.downcast::<CFDictionary>().ok()?;
-            // SAFETY: window information dictionaries use CFString keys.
-            let window: CFRetained<CFDictionary<CFString, CFType>> =
-                unsafe { CFRetained::cast_unchecked(window) };
-            if window
-                .get(unsafe { kCGWindowOwnerName })?
-                .downcast::<CFString>()
-                .ok()?
-                .to_string()
-                != "Window Server"
-                || window
-                    .get(unsafe { kCGWindowLayer })?
-                    .downcast::<CFNumber>()
-                    .ok()?
-                    .as_i64()?
-                    != i64::from(kCGMainMenuWindowLevel)
-            {
-                return None;
-            }
-            let bounds = window
-                .get(unsafe { kCGWindowBounds })?
-                .downcast::<CFDictionary>()
-                .ok()?;
-            // SAFETY: rectangle dictionaries use string keys and numeric values.
-            let bounds: CFRetained<CFDictionary<CFString, CFType>> =
-                unsafe { CFRetained::cast_unchecked(bounds) };
-            let number = |key| {
-                bounds
-                    .get(&CFString::from_static_str(key))?
-                    .downcast::<CFNumber>()
-                    .ok()?
-                    .as_f64()
-            };
-            Some(Rect {
-                x: number("X")?.round() as i32,
-                y: number("Y")?.round() as i32,
-                w: number("Width")?.round() as i32,
-                h: number("Height")?.round() as i32,
-            })
+        .filter(|window| {
+            window.owner == "Window Server" && window.layer == i64::from(kCGMainMenuWindowLevel)
         })
+        .map(|window| window.frame)
         .collect()
 }
 

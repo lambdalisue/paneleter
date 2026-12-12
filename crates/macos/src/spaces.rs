@@ -138,13 +138,16 @@ pub(crate) fn shown_spaces(displays: &[CGDirectDisplayID]) -> BTreeMap<CGDirectD
 
 /// The Spaces `window` is on: several for a window shown on every Space,
 /// `None` when they cannot be read.
-pub fn window_spaces(window: &Window) -> Option<Vec<u64>> {
+pub(crate) fn window_number(window: &Window) -> Option<u32> {
     let private = private()?;
     let mut id = 0;
     let code = unsafe { (private.window_of)(window.element(), &mut id) };
-    if code != AXError::Success {
-        return None;
-    }
+    (code == AXError::Success).then_some(id)
+}
+
+pub fn window_spaces(window: &Window) -> Option<Vec<u64>> {
+    let private = private()?;
+    let id = window_number(window)?;
     let ids = CFArray::from_retained_objects(&[CFNumber::new_i64(id.into())]);
     let connection = unsafe { (private.main_connection)() };
     let spaces = unsafe {

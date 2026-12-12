@@ -103,6 +103,18 @@ pub enum Effect {
     Focus { window: WindowId },
 }
 
+/// A read-only view of a window's placement for platform presentation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowStatus {
+    pub window: WindowId,
+    /// The panel number, counted from one, or no panel for a free window.
+    pub panel: Option<usize>,
+    pub focused: bool,
+    /// Its managed display is showing the window's Space. The platform
+    /// additionally determines whether the window is minimized or hidden.
+    pub shown: bool,
+}
+
 /// A display as paneleter tracks it.
 #[derive(Debug, Clone)]
 struct Screen {
@@ -167,6 +179,23 @@ impl State {
             frames: BTreeMap::new(),
             clock: 0,
         }
+    }
+
+    pub fn window_statuses(&self) -> Vec<WindowStatus> {
+        self.windows
+            .iter()
+            .map(|(&id, window)| {
+                let shown = self
+                    .layout_of_space(window.space)
+                    .is_some_and(|(screen, _)| screen.space == window.space);
+                WindowStatus {
+                    window: id,
+                    panel: window.panel.map(|index| index + 1),
+                    focused: self.focused == Some(id),
+                    shown,
+                }
+            })
+            .collect()
     }
 
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {

@@ -1,0 +1,72 @@
+use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_graphics::{
+    CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds,
+    kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName,
+};
+use paneleter_core::Rect;
+
+pub(crate) struct OnScreenWindow {
+    pub number: u32,
+    pub owner: String,
+    pub layer: i64,
+    pub frame: Rect,
+}
+
+pub(crate) fn on_screen_windows() -> Vec<OnScreenWindow> {
+    let Some(windows) =
+        CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID)
+    else {
+        return Vec::new();
+    };
+    // SAFETY: window information is an array of Core Foundation objects.
+    let windows: CFRetained<CFArray<CFType>> = unsafe { CFRetained::cast_unchecked(windows) };
+    windows
+        .into_iter()
+        .filter_map(|window| {
+            let window = dictionary(window)?;
+            let number = u32::try_from(
+                window
+                    .get(unsafe { kCGWindowNumber })?
+                    .downcast::<CFNumber>()
+                    .ok()?
+                    .as_i64()?,
+            )
+            .ok()?;
+            let layer = window
+                .get(unsafe { kCGWindowLayer })?
+                .downcast::<CFNumber>()
+                .ok()?
+                .as_i64()?;
+            let owner = window
+                .get(unsafe { kCGWindowOwnerName })
+                .and_then(|v| v.downcast::<CFString>().ok())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            let bounds = dictionary(window.get(unsafe { kCGWindowBounds })?)?;
+            let number_at = |key| {
+                bounds
+                    .get(&CFString::from_static_str(key))?
+                    .downcast::<CFNumber>()
+                    .ok()?
+                    .as_f64()
+            };
+            Some(OnScreenWindow {
+                number,
+                owner,
+                layer,
+                frame: Rect {
+                    x: number_at("X")?.round() as i32,
+                    y: number_at("Y")?.round() as i32,
+                    w: number_at("Width")?.round() as i32,
+                    h: number_at("Height")?.round() as i32,
+                },
+            })
+        })
+        .collect()
+}
+
+fn dictionary(value: CFRetained<CFType>) -> Option<CFRetained<CFDictionary<CFString, CFType>>> {
+    let value = value.downcast::<CFDictionary>().ok()?;
+    // SAFETY: the window server keys these dictionaries by strings.
+    Some(unsafe { CFRetained::cast_unchecked(value) })
+}

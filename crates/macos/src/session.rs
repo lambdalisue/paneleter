@@ -13,13 +13,15 @@ use objc2_app_kit::{
     NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidLaunchApplicationNotification,
     NSWorkspaceDidTerminateApplicationNotification,
 };
-use objc2_foundation::{NSNotification, NSNotificationName, NSObjectProtocol};
+use objc2_foundation::{NSNotification, NSNotificationName, NSObjectProtocol, NSTimer};
 use paneleter_core::{
     DisplayId, DisplayInfo, Effect, Event, Hotkey, HotkeyFile, LayoutFile, Rect, Request, SpaceId,
     State, WindowId,
 };
 
-use crate::spaces::window_spaces;
+use crate::indicators::{BorderTarget, Indicators};
+use crate::spaces::{window_number, window_spaces};
+use crate::window_info::on_screen_windows;
 use crate::{
     Change, DisplayWatch, HotkeyError, Hotkeys, Observer, OwnFrames, Window, activate,
     application_windows, applications, displays, focused_window, frontmost_application,
@@ -42,12 +44,15 @@ pub struct Session {
     /// The hotkey file last used, to bind again when the keys move.
     hotkey_file: Option<HotkeyFile>,
     mtm: MainThreadMarker,
+    indicators: Indicators,
+    indicator_timer: Option<Retained<NSTimer>>,
 }
 
 struct Known {
     id: WindowId,
     window: Window,
     space: SpaceId,
+    number: Option<u32>,
 }
 
 impl Session {
@@ -68,6 +73,8 @@ impl Session {
                 hotkeys: None,
                 hotkey_file: None,
                 mtm,
+                indicators: Indicators::new(mtm),
+                indicator_timer: None,
             })
         });
         {
@@ -81,6 +88,18 @@ impl Session {
                 this.activated(pid);
             }
             this.tokens = workspace_observers(&session);
+            let weak = Rc::downgrade(&session);
+            let block = RcBlock::new(move |_: NonNull<NSTimer>| {
+                if let Some(session) = weak.upgrade()
+                    && let Ok(mut session) = session.try_borrow_mut()
+                {
+                    session.sync_indicators();
+                }
+            });
+            // SAFETY: the timer and its callback stay on the main thread.
+            this.indicator_timer = Some(unsafe {
+                NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block)
+            });
             let weak = Rc::downgrade(&session);
             this.display_watch = DisplayWatch::new(move || {
                 if let Some(session) = weak.upgrade()
@@ -143,10 +162,65 @@ impl Session {
 
     fn handle(&mut self, event: Event) {
         tracing::debug!(?event, "handling");
+        let before = if matches!(&event, Event::Request(_) | Event::HotkeyPressed(_)) {
+            self.state
+                .window_statuses()
+                .into_iter()
+                .find(|status| status.focused)
+        } else {
+            None
+        };
         for effect in self.state.handle(event) {
             tracing::debug!(?effect, "applying");
             self.apply(effect);
         }
+        self.sync_indicators();
+        if let Some(before) = before
+            && let Some(after) = self
+                .state
+                .window_statuses()
+                .into_iter()
+                .find(|status| status.window == before.window)
+            && before.panel != after.panel
+            && let Some(frame) = self
+                .windows
+                .iter()
+                .find(|known| known.id == before.window)
+                .and_then(|known| known.window.frame())
+        {
+            self.indicators.show_feedback(frame, after.panel);
+        }
+    }
+
+    fn sync_indicators(&mut self) {
+        let statuses = self.state.window_statuses();
+        if !statuses
+            .iter()
+            .any(|status| status.panel.is_some() && status.shown)
+        {
+            self.indicators.sync(Vec::new());
+            return;
+        }
+        let targets = on_screen_windows()
+            .into_iter()
+            .filter_map(|server| {
+                let known = self
+                    .windows
+                    .iter()
+                    .find(|known| known.number == Some(server.number))?;
+                let status = statuses.iter().find(|status| {
+                    status.window == known.id && status.panel.is_some() && status.shown
+                })?;
+                Some(BorderTarget {
+                    window: known.id,
+                    number: server.number,
+                    frame: server.frame,
+                    focused: status.focused,
+                    level: server.layer,
+                })
+            })
+            .collect();
+        self.indicators.sync(targets);
     }
 
     fn apply(&mut self, effect: Effect) {
@@ -232,7 +306,13 @@ impl Session {
         self.next_id += 1;
         let frame = window.frame();
         let space = self.space_of(&window, frame);
-        self.windows.push(Known { id, window, space });
+        let number = window_number(&window);
+        self.windows.push(Known {
+            id,
+            window,
+            space,
+            number,
+        });
         self.handle(Event::WindowOpened { window: id, space });
         if let Some(frame) = frame {
             self.handle(Event::WindowFrameObserved { window: id, frame });
@@ -477,4 +557,12 @@ fn application_of(notification: &NSNotification) -> Option<Retained<NSRunningApp
         .objectForKey(unsafe { NSWorkspaceApplicationKey })?
         .downcast::<NSRunningApplication>()
         .ok()
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(timer) = &self.indicator_timer {
+            timer.invalidate();
+        }
+    }
 }
