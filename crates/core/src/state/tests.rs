@@ -638,3 +638,59 @@ mod unmanaged_focus {
         assert_eq!(place(&mut state, "2"), [set(1, rect(600, 0, 600, 900))]);
     }
 }
+
+mod hotkeys {
+    use super::*;
+
+    fn bind(state: &mut State, file: &str) {
+        state.handle(Event::HotkeyFileChanged(
+            file.parse().expect("the file should load"),
+        ));
+    }
+
+    fn press(state: &mut State, hotkey: &str) -> Vec<Effect> {
+        state.handle(Event::HotkeyPressed(
+            hotkey.parse().expect("the hotkey should parse"),
+        ))
+    }
+
+    #[test]
+    fn a_pressed_hotkey_runs_the_command_bound_to_it() {
+        let mut state = state();
+        open(&mut state, 1);
+        focus(&mut state, 1);
+        bind(&mut state, "[bindings]\n\"cmd-alt-2\" = \"place 2\"");
+        assert_eq!(
+            press(&mut state, "cmd-alt-2"),
+            [set(1, rect(600, 0, 600, 900))]
+        );
+    }
+
+    #[test]
+    fn a_hotkey_bound_to_nothing_does_nothing() {
+        let mut state = state();
+        open(&mut state, 1);
+        focus(&mut state, 1);
+        bind(&mut state, "[bindings]\n\"cmd-alt-2\" = \"place 2\"");
+        assert_eq!(press(&mut state, "cmd-alt-3"), []);
+    }
+
+    #[test]
+    fn no_hotkey_does_anything_before_a_hotkey_file_is_given() {
+        let mut state = state();
+        open(&mut state, 1);
+        focus(&mut state, 1);
+        assert_eq!(press(&mut state, "cmd-alt-2"), []);
+    }
+
+    #[test]
+    fn a_new_hotkey_file_replaces_the_bindings() {
+        let mut state = state();
+        open(&mut state, 1);
+        focus(&mut state, 1);
+        bind(&mut state, "[bindings]\n\"cmd-alt-2\" = \"place 2\"");
+        bind(&mut state, "[bindings]\n\"cmd-alt-3\" = \"place 2\"");
+        assert_eq!(press(&mut state, "cmd-alt-2"), []);
+        assert_ne!(press(&mut state, "cmd-alt-3"), []);
+    }
+}

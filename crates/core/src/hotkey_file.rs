@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::str::FromStr;
 
 use serde::Deserialize;
@@ -7,7 +8,7 @@ use crate::Request;
 use crate::error::{Error, Problem, invalid};
 
 /// A loaded and validated hotkey file.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HotkeyFile {
     pub bindings: BTreeMap<Hotkey, Request>,
 }
@@ -139,6 +140,38 @@ impl FromStr for Key {
             }
         };
         Ok(key)
+    }
+}
+
+impl fmt::Display for Hotkey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for modifier in &self.modifiers {
+            let name = match modifier {
+                Modifier::Ctrl => "ctrl",
+                Modifier::Alt => "alt",
+                Modifier::Shift => "shift",
+                Modifier::Super => "super",
+            };
+            write!(f, "{name}-")?;
+        }
+        match self.key {
+            Key::Char(c) => write!(f, "{c}"),
+            Key::F(n) => write!(f, "f{n}"),
+            Key::Left => f.write_str("left"),
+            Key::Right => f.write_str("right"),
+            Key::Up => f.write_str("up"),
+            Key::Down => f.write_str("down"),
+            Key::Space => f.write_str("space"),
+            Key::Tab => f.write_str("tab"),
+            Key::Return => f.write_str("return"),
+            Key::Escape => f.write_str("escape"),
+            Key::Backspace => f.write_str("backspace"),
+            Key::Delete => f.write_str("delete"),
+            Key::Home => f.write_str("home"),
+            Key::End => f.write_str("end"),
+            Key::PageUp => f.write_str("pageup"),
+            Key::PageDown => f.write_str("pagedown"),
+        }
     }
 }
 

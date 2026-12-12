@@ -293,3 +293,25 @@ mod commands {
         );
     }
 }
+
+mod display {
+    use super::*;
+
+    fn shown(text: &str) -> String {
+        text.parse::<Hotkey>()
+            .expect("the hotkey should parse")
+            .to_string()
+    }
+
+    #[test]
+    fn a_hotkey_is_shown_as_it_is_written() {
+        assert_eq!(shown("ctrl-alt-left"), "ctrl-alt-left");
+        assert_eq!(shown("f5"), "f5");
+        assert_eq!(shown("ctrl-pagedown"), "ctrl-pagedown");
+    }
+
+    #[test]
+    fn modifiers_are_shown_in_one_order_by_their_first_names() {
+        assert_eq!(shown("cmd-shift-opt-ctrl-a"), "ctrl-alt-shift-super-a");
+    }
+}

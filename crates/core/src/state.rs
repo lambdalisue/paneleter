@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geometry::{Bounds, nearest};
-use crate::{Direction, Layout, LayoutFile, Rect};
+use crate::{Direction, Hotkey, HotkeyFile, Layout, LayoutFile, Rect};
 
 /// A window, as the platform identifies it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -62,6 +62,9 @@ pub enum Event {
         space: SpaceId,
     },
     LayoutFileChanged(LayoutFile),
+    HotkeyFileChanged(HotkeyFile),
+    /// A bound hotkey was pressed.
+    HotkeyPressed(Hotkey),
     Request(Request),
 }
 
@@ -110,6 +113,7 @@ struct Window {
 /// each event into the effects the platform must carry out.
 pub struct State {
     file: LayoutFile,
+    hotkeys: HotkeyFile,
     screens: BTreeMap<DisplayId, Screen>,
     /// The display each known Space belongs to.
     spaces: BTreeMap<SpaceId, DisplayId>,
@@ -127,6 +131,7 @@ impl State {
     pub fn new(file: LayoutFile) -> Self {
         State {
             file,
+            hotkeys: HotkeyFile::default(),
             screens: BTreeMap::new(),
             spaces: BTreeMap::new(),
             windows: BTreeMap::new(),
@@ -214,6 +219,15 @@ impl State {
                 if self.focused == Some(window) {
                     self.note_focus(window);
                 }
+            }
+            Event::HotkeyFileChanged(file) => {
+                self.hotkeys = file;
+            }
+            Event::HotkeyPressed(hotkey) => {
+                return match self.hotkeys.bindings.get(&hotkey) {
+                    Some(request) => self.handle(Event::Request(request.clone())),
+                    None => Vec::new(),
+                };
             }
             Event::LayoutFileChanged(file) => {
                 self.file = file;
