@@ -5,3 +5,12 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+
+[dependencies]
+paneleter-core = { path = "../core" }
+tracing = "0.1.44"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+paneleter-macos = { path = "../macos" }
+tracing-subscriber = "0.3.23"

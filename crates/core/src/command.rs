@@ -34,7 +34,7 @@ impl FromStr for Request {
             ["move", rest @ ..] => direction(rest).map(Request::Move),
             ["focus", rest @ ..] => direction(rest).map(Request::Focus),
             ["layout", "use", rest @ ..] => argument(rest, "layout").map(Request::LayoutUse),
-            _ => Err(fail("is not a command a hotkey can run".into())),
+            _ => Err(fail("is not a command for the daemon".into())),
         }
     }
 }

@@ -101,7 +101,7 @@ mod loading {
     fn a_bad_command_is_reported_under_its_hotkey() {
         assert_eq!(
             error("[bindings]\n\"cmd-1\" = \"daemon\""),
-            "`bindings.cmd-1` runs `daemon`, which is not a command a hotkey can run"
+            "`bindings.cmd-1` runs `daemon`, which is not a command for the daemon"
         );
     }
 
@@ -281,15 +281,15 @@ mod commands {
     fn an_unknown_command_is_an_error() {
         assert_eq!(
             command_error("swap left"),
-            "runs `swap left`, which is not a command a hotkey can run"
+            "runs `swap left`, which is not a command for the daemon"
         );
         assert_eq!(
             command_error("layout list"),
-            "runs `layout list`, which is not a command a hotkey can run"
+            "runs `layout list`, which is not a command for the daemon"
         );
         assert_eq!(
             command_error(""),
-            "runs ``, which is not a command a hotkey can run"
+            "runs ``, which is not a command for the daemon"
         );
     }
 }

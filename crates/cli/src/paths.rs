@@ -1,0 +1,27 @@
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+/// The layout file the daemon reads unless told otherwise, or `None` when
+/// the environment names no home directory.
+pub fn layout_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let set = |key: &str| env(key).filter(|value| !value.is_empty());
+    let config = set("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".config")))?;
+    Some(config.join("paneleter").join("layouts.toml"))
+}
+
+/// Where the daemon listens for commands. Outside a per-user runtime
+/// directory, the user's name keeps two users' daemons apart.
+pub fn socket(env: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    let set = |key: &str| env(key).filter(|value| !value.is_empty());
+    if let Some(runtime) = set("XDG_RUNTIME_DIR") {
+        return PathBuf::from(runtime).join("paneleter.sock");
+    }
+    let temp = set("TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+    let user = set("USER").map_or_else(String::new, |user| user.to_string_lossy().into_owned());
+    temp.join(format!("paneleter-{user}.sock"))
+}
+
+#[cfg(test)]
+mod tests;

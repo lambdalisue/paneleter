@@ -1,3 +1,70 @@
-fn main() {
-    println!("paneleter {}", env!("CARGO_PKG_VERSION"));
+mod args;
+#[cfg(target_os = "macos")]
+mod daemon;
+mod paths;
+#[cfg(unix)]
+mod protocol;
+
+use std::process::ExitCode;
+
+use args::Command;
+
+const USAGE: &str = "\
+usage: paneleter daemon [--layouts PATH]
+       paneleter place <panel>
+       paneleter move <direction>
+       paneleter move display <direction>
+       paneleter focus <direction>
+       paneleter focus display <direction>
+       paneleter layout use <name>
+
+A direction is left, right, up or down. Every command but `daemon` acts on
+the running daemon.";
+
+fn main() -> ExitCode {
+    let command = match Command::parse(std::env::args().skip(1)) {
+        Ok(command) => command,
+        Err(problem) => return fail(&problem),
+    };
+    let result = match command {
+        Command::Help => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        Command::Version => {
+            println!("paneleter {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Command::Daemon { layouts } => daemon(layouts),
+        Command::Send(command) => send(&command),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => fail(&problem),
+    }
+}
+
+fn fail(problem: &str) -> ExitCode {
+    eprintln!("paneleter: {problem}");
+    ExitCode::FAILURE
+}
+
+#[cfg(target_os = "macos")]
+fn daemon(layouts: Option<std::path::PathBuf>) -> Result<(), String> {
+    daemon::run(layouts)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn daemon(_layouts: Option<std::path::PathBuf>) -> Result<(), String> {
+    Err("the daemon runs only on macOS so far".into())
+}
+
+#[cfg(unix)]
+fn send(command: &str) -> Result<(), String> {
+    protocol::send(&paths::socket(|key| std::env::var_os(key)), command)
+}
+
+#[cfg(not(unix))]
+fn send(_command: &str) -> Result<(), String> {
+    Err("talking to the daemon is not supported on this system yet".into())
 }
