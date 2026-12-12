@@ -28,6 +28,7 @@ impl FromStr for Request {
             }
         };
         match words.as_slice() {
+            ["toggle"] => Ok(Request::TogglePlacement),
             ["place", "--center"] => Ok(Request::PlaceAtCenter),
             ["place", rest @ ..] => argument(rest, "panel").map(Request::Place),
             ["move", "display", rest @ ..] => direction(rest).map(Request::MoveDisplay),

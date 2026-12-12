@@ -31,7 +31,8 @@ paneleter place 1
 Alt is Option on macOS. Alt + hjkl focuses adjacent occupied panels;
 Ctrl + Alt + hjkl moves a window to an adjacent panel. An unplaced window
 uses the panel at its center as its starting panel. Ctrl + Alt + Return
-(Enter) places a window directly in the panel at its center. Arrow keys
+(Enter) places a free window in the panel at its center; on a placed
+window it restores the original position and size and releases the panel. Arrow keys
 with the same modifiers navigate between displays.
 
 Alt + n and Alt + p cycle forward and backward through windows in the

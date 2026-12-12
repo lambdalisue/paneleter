@@ -18,6 +18,7 @@ nothing.
 
 | Command | What it does |
 | --- | --- |
+| `toggle` | Places a free window at its center, or restores a placed window to its free frame |
 | `place --center` | Places the window in the panel at its center |
 | `place <panel>` | Sends the window to a panel, named by its number or alias |
 | `move <direction>` | Sends the window to the panel next to its own |
@@ -97,3 +98,13 @@ the focused window's panel and Space, wrapping at either end. The cycle
 follows the order windows were placed in the panel; focusing a window does
 not change that order. Placing a window again puts it at the end. A stack
 with only one window leaves the focus unchanged.
+
+## Restoring a free window
+
+`toggle` on an unplaced window behaves like `place --center`. On a placed
+window, it removes the panel assignment and restores the position and size
+recorded immediately before placement. Moving between panels or changing
+layouts keeps that original frame. Moving a window manually releases it;
+its next placement records its new free frame. Restoring a window reflows
+the other windows that shared its panel. If the original frame could not be
+read, a placed window stays assigned.

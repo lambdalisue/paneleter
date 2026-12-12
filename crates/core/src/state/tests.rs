@@ -1157,3 +1157,80 @@ fn focus_moves_from_a_free_windows_inferred_panel_and_skips_empty_panels() {
             .is_empty()
     );
 }
+
+mod placement_toggle {
+    use super::*;
+
+    fn toggle(state: &mut State) -> Vec<Effect> {
+        state.handle(Event::Request("toggle".parse().unwrap()))
+    }
+
+    fn free(state: &mut State, id: u64, frame: Rect) {
+        open(state, id);
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(id),
+            frame,
+        });
+    }
+
+    #[test]
+    fn places_a_free_window_and_restores_its_original_frame() {
+        let mut state = state();
+        let original = rect(650, 550, 200, 200);
+        free(&mut state, 1, original);
+        assert_eq!(toggle(&mut state), [set(1, rect(600, 450, 600, 450))]);
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(1),
+            frame: rect(600, 450, 600, 450),
+        });
+        assert_eq!(toggle(&mut state), [set(1, original)]);
+        assert_eq!(state.windows[&WindowId(1)].panel, None);
+        assert_eq!(toggle(&mut state), [set(1, rect(600, 450, 600, 450))]);
+    }
+
+    #[test]
+    fn direct_placement_and_panel_or_layout_moves_keep_the_first_free_frame() {
+        let mut state = state();
+        let original = rect(100, 100, 300, 400);
+        free(&mut state, 1, original);
+        place(&mut state, "2");
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(1),
+            frame: rect(600, 0, 600, 900),
+        });
+        state.handle(Event::Request(Request::Move(Direction::Down)));
+        state.handle(Event::Request(Request::LayoutUse("one".into())));
+        assert_eq!(toggle(&mut state), [set(1, original)]);
+        assert_eq!(state.windows[&WindowId(1)].panel, None);
+    }
+
+    #[test]
+    fn manual_release_and_replacement_capture_a_new_restore_frame() {
+        let mut state = state();
+        free(&mut state, 1, rect(100, 100, 300, 400));
+        place(&mut state, "2");
+        let moved = rect(700, 600, 300, 250);
+        state.handle(Event::WindowMoved {
+            window: WindowId(1),
+            frame: moved,
+        });
+        place(&mut state, "1");
+        assert_eq!(toggle(&mut state), [set(1, moved)]);
+    }
+
+    #[test]
+    fn restoring_a_window_reflows_the_remaining_stack() {
+        let mut state = state();
+        free(&mut state, 1, rect(100, 100, 300, 400));
+        place(&mut state, "1");
+        free(&mut state, 2, rect(200, 200, 300, 400));
+        place(&mut state, "1");
+        assert_eq!(
+            toggle(&mut state),
+            [
+                set(1, rect(0, 0, 600, 900)),
+                set(2, rect(200, 200, 300, 400))
+            ]
+        );
+    }
+}

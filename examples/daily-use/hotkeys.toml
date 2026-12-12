@@ -1,5 +1,5 @@
 [bindings]
-"ctrl-alt-return" = "place --center"
+"ctrl-alt-return" = "toggle"
 "alt-n" = "focus stack next"
 "alt-p" = "focus stack previous"
 "alt-h" = "focus left"

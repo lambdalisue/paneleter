@@ -16,6 +16,7 @@ const USAGE: &str = "\
 usage: paneleter daemon [--layouts PATH] [--hotkeys PATH]
        paneleter place <panel>
        paneleter place --center
+       paneleter toggle
        paneleter move <direction>
        paneleter move display <direction>
        paneleter focus stack <next/previous>

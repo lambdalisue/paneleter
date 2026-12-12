@@ -78,6 +78,7 @@ pub enum Event {
 pub enum Request {
     Place(String),
     PlaceAtCenter,
+    TogglePlacement,
     LayoutUse(String),
     LayoutNext,
     FocusPanel(String),
@@ -125,6 +126,13 @@ struct Window {
     /// to let repeated commands reach more than two windows.
     placed: u64,
     frame: Option<Rect>,
+    restore: Option<Restore>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Restore {
+    space: SpaceId,
+    frame: Rect,
 }
 
 /// Everything paneleter knows about the windows it manages. `handle` turns
@@ -163,6 +171,7 @@ impl State {
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
         let mut dirty = BTreeSet::new();
         let mut focus = None;
+        let mut effects: BTreeMap<WindowId, Rect> = BTreeMap::new();
         match event {
             Event::DisplaysChanged(displays) => {
                 let previous = std::mem::take(&mut self.screens);
@@ -198,6 +207,7 @@ impl State {
                         raised: 0,
                         placed: 0,
                         frame: None,
+                        restore: None,
                     },
                 );
             }
@@ -231,6 +241,7 @@ impl State {
                 if let Some(moved) = self.windows.get_mut(&window) {
                     moved.frame = Some(frame);
                     if moved.panel.take().is_some() {
+                        moved.restore = None;
                         self.frames.remove(&window);
                         dirty.insert(moved.space);
                     }
@@ -271,6 +282,25 @@ impl State {
                 }
                 self.remap_windows(&previous_file, &previous_screens);
                 dirty.extend(self.spaces.keys().copied());
+            }
+            Event::Request(Request::TogglePlacement) => {
+                if let Some((window, space)) = self.focused_window() {
+                    if self.windows[&window].panel.is_none() {
+                        return self.handle(Event::Request(Request::PlaceAtCenter));
+                    }
+                    if let Some(original) = self.windows[&window].restore {
+                        let restored = self.windows.get_mut(&window).expect("focused window");
+                        restored.panel = None;
+                        restored.space = original.space;
+                        restored.frame = Some(original.frame);
+                        restored.restore = None;
+                        self.frames.remove(&window);
+                        dirty.insert(space);
+                        dirty.insert(original.space);
+                        effects.insert(window, original.frame);
+                        self.note_focus(window);
+                    }
+                }
             }
             Event::Request(Request::PlaceAtCenter) => {
                 if let Some((window, space)) = self.focused_window()
@@ -397,7 +427,6 @@ impl State {
                 }
             }
         }
-        let mut effects: BTreeMap<WindowId, Rect> = BTreeMap::new();
         for space in dirty {
             effects.extend(self.lay_out(space));
         }
@@ -543,6 +572,12 @@ impl State {
     fn put(&mut self, window: WindowId, space: SpaceId, panel: usize) {
         self.clock += 1;
         let moved = self.windows.get_mut(&window).expect("known window");
+        if moved.panel.is_none() {
+            moved.restore = moved.frame.map(|frame| Restore {
+                space: moved.space,
+                frame,
+            });
+        }
         moved.space = space;
         moved.panel = Some(panel);
         moved.raised = self.clock;

@@ -59,7 +59,7 @@ fn daily_use_binds_every_requested_navigation_command() {
     assert_eq!(file.bindings.len(), 32);
     assert_eq!(
         file.bindings[&"ctrl-alt-return".parse().unwrap()],
-        Request::PlaceAtCenter
+        Request::TogglePlacement
     );
     for (key, direction) in [("n", StackDirection::Next), ("p", StackDirection::Previous)] {
         assert_eq!(
