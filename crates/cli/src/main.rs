@@ -1,6 +1,7 @@
 mod args;
 #[cfg(target_os = "macos")]
 mod daemon;
+#[cfg(any(test, unix))]
 mod paths;
 #[cfg(unix)]
 mod protocol;

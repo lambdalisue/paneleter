@@ -1,11 +1,16 @@
 //! One command per connection: the client writes a line, the daemon answers
 //! with `ok` or `error: <problem>` on a line and closes.
 
-use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(any(test, target_os = "macos"))]
+use std::io::Read;
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(any(test, target_os = "macos"))]
+use std::time::Instant;
 
+#[cfg(any(test, target_os = "macos"))]
 use paneleter_core::Request;
 
 /// How long either side waits for the other. The daemon handles commands
@@ -14,6 +19,7 @@ use paneleter_core::Request;
 const PATIENCE: Duration = Duration::from_secs(1);
 
 /// The daemon's answer to `line`, carrying the command out when it is one.
+#[cfg(any(test, target_os = "macos"))]
 pub fn answer(line: &str, carry_out: impl FnOnce(Request)) -> String {
     match line.parse::<Request>() {
         Ok(request) => {
@@ -28,9 +34,11 @@ pub fn answer(line: &str, carry_out: impl FnOnce(Request)) -> String {
 /// limit of their own, so the bound sits far above any name a person writes;
 /// it only keeps a client from holding the daemon's only thread with a line
 /// that never ends.
+#[cfg(any(test, target_os = "macos"))]
 pub const LONGEST: usize = 4096;
 
 /// Reads one command from `stream`, carries it out and answers.
+#[cfg(any(test, target_os = "macos"))]
 pub fn serve(stream: UnixStream, carry_out: impl FnOnce(Request)) {
     let _ = stream.set_write_timeout(Some(PATIENCE));
     let reply = match read_command(&stream) {
@@ -44,6 +52,7 @@ pub fn serve(stream: UnixStream, carry_out: impl FnOnce(Request)) {
 
 /// One line from `stream`, given at most `PATIENCE` in all however slowly
 /// the client writes, and at most `LONGEST` bytes.
+#[cfg(any(test, target_os = "macos"))]
 fn read_command(mut stream: &UnixStream) -> Result<String, String> {
     let deadline = Instant::now() + PATIENCE;
     let mut line = Vec::new();
