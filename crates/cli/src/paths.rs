@@ -4,11 +4,21 @@ use std::path::PathBuf;
 /// The layout file the daemon reads unless told otherwise, or `None` when
 /// the environment names no home directory.
 pub fn layout_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    Some(directory(env)?.join("layouts.toml"))
+}
+
+/// The hotkey file the daemon reads unless told otherwise, or `None` when
+/// the environment names no home directory.
+pub fn hotkey_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    Some(directory(env)?.join("hotkeys.toml"))
+}
+
+fn directory(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |key: &str| env(key).filter(|value| !value.is_empty());
     let config = set("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(config.join("paneleter").join("layouts.toml"))
+    Some(config.join("paneleter"))
 }
 
 /// Where the daemon listens for commands. Outside a per-user runtime

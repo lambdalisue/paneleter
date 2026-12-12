@@ -15,13 +15,15 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSNotification, NSNotificationName, NSObjectProtocol};
 use paneleter_core::{
-    DisplayId, DisplayInfo, Effect, Event, LayoutFile, Rect, Request, SpaceId, State, WindowId,
+    DisplayId, DisplayInfo, Effect, Event, Hotkey, HotkeyFile, LayoutFile, Rect, Request, SpaceId,
+    State, WindowId,
 };
 
 use crate::spaces::window_spaces;
 use crate::{
-    Change, DisplayWatch, Observer, OwnFrames, Window, activate, application_windows, applications,
-    displays, focused_window, frontmost_application, shown_space, window_space,
+    Change, DisplayWatch, HotkeyError, Hotkeys, Observer, OwnFrames, Window, activate,
+    application_windows, applications, displays, focused_window, frontmost_application,
+    shown_space, window_space,
 };
 
 /// The core's state wired to the desktop: window changes become events,
@@ -36,6 +38,7 @@ pub struct Session {
     this: Weak<RefCell<Session>>,
     tokens: Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
     display_watch: Option<DisplayWatch>,
+    hotkeys: Option<Hotkeys>,
     mtm: MainThreadMarker,
 }
 
@@ -60,6 +63,7 @@ impl Session {
                 this: this.clone(),
                 tokens: Vec::new(),
                 display_watch: None,
+                hotkeys: None,
                 mtm,
             })
         });
@@ -86,7 +90,31 @@ impl Session {
         session
     }
 
-    /// Carries out a command, as the CLI or a hotkey asks.
+    /// Binds the hotkeys of `file` in place of those bound before, and
+    /// returns the ones left unbound with the reason.
+    pub fn use_hotkeys(&mut self, file: HotkeyFile) -> Vec<(Hotkey, HotkeyError)> {
+        if self.hotkeys.is_none() {
+            let this = self.this.clone();
+            self.hotkeys = Hotkeys::new(self.mtm, move |hotkey| {
+                if let Some(session) = this.upgrade()
+                    && let Ok(mut session) = session.try_borrow_mut()
+                {
+                    session.handle(Event::HotkeyPressed(hotkey));
+                }
+            });
+        }
+        let hotkeys = file.bindings.keys().cloned();
+        let rejected = match &mut self.hotkeys {
+            Some(bound) => bound.bind(hotkeys),
+            None => hotkeys
+                .map(|hotkey| (hotkey, HotkeyError::Unavailable))
+                .collect(),
+        };
+        self.handle(Event::HotkeyFileChanged(file));
+        rejected
+    }
+
+    /// Carries out a command, as the CLI asks.
     pub fn request(&mut self, request: Request) {
         self.handle(Event::Request(request));
     }

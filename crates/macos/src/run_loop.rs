@@ -2,15 +2,22 @@ use std::ffi::c_void;
 use std::os::fd::RawFd;
 use std::ptr::NonNull;
 
+use objc2::MainThreadMarker;
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
 use objc2_core_foundation::{
     CFFileDescriptor, CFFileDescriptorContext, CFOptionFlags, CFRetained, CFRunLoop,
     CFRunLoopSource, kCFFileDescriptorReadCallBack, kCFRunLoopDefaultMode,
 };
 
-/// Runs the current thread's run loop, which delivers every notification
-/// and callback this crate sets up, until the process ends.
-pub fn run() {
-    CFRunLoop::run();
+/// Runs the main thread's event loop, which delivers every notification,
+/// callback and hotkey this crate sets up, until the process ends.
+///
+/// A bare run loop would deliver all but the hotkeys, which reach the process
+/// as application events only an application's event loop dispatches.
+pub fn run(mtm: MainThreadMarker) {
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+    app.run();
 }
 
 type Handler = Box<dyn FnMut()>;

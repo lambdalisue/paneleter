@@ -8,7 +8,13 @@ fn parse(args: &[&str]) -> Result<Command, String> {
 
 #[test]
 fn daemon_starts_the_daemon_with_the_default_files() {
-    assert_eq!(parse(&["daemon"]), Ok(Command::Daemon { layouts: None }));
+    assert_eq!(
+        parse(&["daemon"]),
+        Ok(Command::Daemon {
+            layouts: None,
+            hotkeys: None
+        })
+    );
 }
 
 #[test]
@@ -16,7 +22,8 @@ fn daemon_takes_another_layout_file() {
     assert_eq!(
         parse(&["daemon", "--layouts", "/tmp/l.toml"]),
         Ok(Command::Daemon {
-            layouts: Some(PathBuf::from("/tmp/l.toml"))
+            layouts: Some(PathBuf::from("/tmp/l.toml")),
+            hotkeys: None,
         })
     );
 }
@@ -59,4 +66,23 @@ fn help_and_version() {
     assert_eq!(parse(&["--help"]), Ok(Command::Help));
     assert_eq!(parse(&["-h"]), Ok(Command::Help));
     assert_eq!(parse(&["--version"]), Ok(Command::Version));
+}
+
+#[test]
+fn daemon_takes_another_hotkey_file() {
+    assert_eq!(
+        parse(&["daemon", "--hotkeys", "/tmp/h.toml"]),
+        Ok(Command::Daemon {
+            layouts: None,
+            hotkeys: Some(PathBuf::from("/tmp/h.toml")),
+        })
+    );
+}
+
+#[test]
+fn hotkeys_needs_a_path() {
+    assert_eq!(
+        parse(&["daemon", "--hotkeys"]),
+        Err("`--hotkeys` needs a path".into())
+    );
 }

@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use args::Command;
 
 const USAGE: &str = "\
-usage: paneleter daemon [--layouts PATH]
+usage: paneleter daemon [--layouts PATH] [--hotkeys PATH]
        paneleter place <panel>
        paneleter move <direction>
        paneleter move display <direction>
@@ -35,7 +35,7 @@ fn main() -> ExitCode {
             println!("paneleter {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Command::Daemon { layouts } => daemon(layouts),
+        Command::Daemon { layouts, hotkeys } => daemon(layouts, hotkeys),
         Command::Send(command) => send(&command),
     };
     match result {
@@ -50,12 +50,18 @@ fn fail(problem: &str) -> ExitCode {
 }
 
 #[cfg(target_os = "macos")]
-fn daemon(layouts: Option<std::path::PathBuf>) -> Result<(), String> {
-    daemon::run(layouts)
+fn daemon(
+    layouts: Option<std::path::PathBuf>,
+    hotkeys: Option<std::path::PathBuf>,
+) -> Result<(), String> {
+    daemon::run(layouts, hotkeys)
 }
 
 #[cfg(not(target_os = "macos"))]
-fn daemon(_layouts: Option<std::path::PathBuf>) -> Result<(), String> {
+fn daemon(
+    _layouts: Option<std::path::PathBuf>,
+    _hotkeys: Option<std::path::PathBuf>,
+) -> Result<(), String> {
     Err("the daemon runs only on macOS so far".into())
 }
 

@@ -64,3 +64,20 @@ fn without_tmpdir_the_socket_is_in_slash_tmp() {
         PathBuf::from("/tmp/paneleter-me.sock")
     );
 }
+
+#[test]
+fn the_hotkey_file_sits_beside_the_layout_file() {
+    assert_eq!(
+        hotkey_file(env(&[("XDG_CONFIG_HOME", "/c")])),
+        Some(PathBuf::from("/c/paneleter/hotkeys.toml"))
+    );
+    assert_eq!(
+        hotkey_file(env(&[("HOME", "/h")])),
+        Some(PathBuf::from("/h/.config/paneleter/hotkeys.toml"))
+    );
+}
+
+#[test]
+fn without_a_home_there_is_no_hotkey_file() {
+    assert_eq!(hotkey_file(env(&[])), None);
+}

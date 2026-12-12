@@ -4,13 +4,13 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
 use objc2::MainThreadMarker;
-use paneleter_core::LayoutFile;
+use paneleter_core::{HotkeyFile, LayoutFile};
 use paneleter_macos::{Readable, Session, is_trusted};
 
 use crate::{paths, protocol};
 
 /// Runs the daemon on the main thread until the process is stopped.
-pub fn run(layouts: Option<PathBuf>) -> Result<(), String> {
+pub fn run(layouts: Option<PathBuf>, hotkeys: Option<PathBuf>) -> Result<(), String> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
@@ -32,6 +32,9 @@ pub fn run(layouts: Option<PathBuf>) -> Result<(), String> {
         .set_nonblocking(true)
         .map_err(|error| format!("cannot listen on {}: {error}", socket.display()))?;
     let session = Session::start(file, mtm);
+    if let Some(path) = hotkeys.or_else(|| paths::hotkey_file(env)) {
+        bind_hotkeys(&mut session.borrow_mut(), &path);
+    }
     let _commands = Readable::new(listener.as_raw_fd(), move || {
         while let Ok((stream, _)) = listener.accept() {
             if let Err(error) = stream.set_nonblocking(false) {
@@ -43,7 +46,7 @@ pub fn run(layouts: Option<PathBuf>) -> Result<(), String> {
     })
     .ok_or("cannot watch the socket")?;
     tracing::info!(layouts = %path.display(), socket = %socket.display(), "running");
-    paneleter_macos::run();
+    paneleter_macos::run(mtm);
     Ok(())
 }
 
@@ -57,6 +60,32 @@ fn load(path: &Path) -> Result<LayoutFile, String> {
         tracing::warn!(file = %path.display(), %warning);
     }
     Ok(file)
+}
+
+/// Binds the hotkeys of the file at `path`. Without the file no key is
+/// bound; a file that cannot be loaded is reported and binds nothing.
+fn bind_hotkeys(session: &mut Session, path: &Path) {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            tracing::info!(file = %path.display(), "no hotkey file; no keys are bound");
+            return;
+        }
+        Err(error) => {
+            tracing::warn!(file = %path.display(), %error, "cannot read the hotkey file");
+            return;
+        }
+    };
+    let file: HotkeyFile = match text.parse() {
+        Ok(file) => file,
+        Err(error) => {
+            tracing::warn!(file = %path.display(), %error, "the hotkey file is invalid");
+            return;
+        }
+    };
+    for (hotkey, error) in session.use_hotkeys(file) {
+        tracing::warn!(file = %path.display(), %hotkey, %error, "a hotkey is left unbound");
+    }
 }
 
 /// Binds the socket, taking over one left behind by a daemon that is no
