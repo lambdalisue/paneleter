@@ -1520,3 +1520,14 @@ mod placement_indicators {
         assert!(!state.window_statuses()[0].shown);
     }
 }
+
+#[test]
+fn an_unapplied_frame_is_not_cached_as_a_successful_placement() {
+    let mut state = state();
+    placed(&mut state, 1, "2");
+    state.handle(Event::WindowFrameObserved {
+        window: WindowId(1),
+        frame: rect(100, 100, 600, 900),
+    });
+    assert_eq!(place(&mut state, "2"), [set(1, rect(600, 0, 600, 900))]);
+}

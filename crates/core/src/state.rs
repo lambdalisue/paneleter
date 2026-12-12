@@ -242,6 +242,13 @@ impl State {
                 );
             }
             Event::WindowFrameObserved { window, frame } => {
+                if self
+                    .frames
+                    .get(&window)
+                    .is_some_and(|requested| *requested != frame)
+                {
+                    self.frames.remove(&window);
+                }
                 if let Some(known) = self.windows.get_mut(&window) {
                     known.frame = Some(frame);
                 }

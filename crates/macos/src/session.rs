@@ -44,7 +44,7 @@ pub struct Session {
     /// The hotkey file last used, to bind again when the keys move.
     hotkey_file: Option<HotkeyFile>,
     mtm: MainThreadMarker,
-    indicators: Indicators,
+    indicators: Option<Indicators>,
     indicator_timer: Option<Retained<NSTimer>>,
 }
 
@@ -73,7 +73,15 @@ impl Session {
                 hotkeys: None,
                 hotkey_file: None,
                 mtm,
-                indicators: Indicators::new(mtm),
+                // Keep the unverified overlay path opt-in while native frame
+                // application is being checked independently.
+                indicators: if std::env::var_os("PANELETER_ENABLE_INDICATORS").is_some()
+                    && std::env::var_os("PANELETER_DISABLE_INDICATORS").is_none()
+                {
+                    Some(Indicators::new(mtm))
+                } else {
+                    None
+                },
                 indicator_timer: None,
             })
         });
@@ -187,18 +195,25 @@ impl Session {
                 .iter()
                 .find(|known| known.id == before.window)
                 .and_then(|known| known.window.frame())
+            && let Some(indicators) = &mut self.indicators
         {
-            self.indicators.show_feedback(frame, after.panel);
+            indicators.show_feedback(frame, after.panel);
         }
     }
 
     fn sync_indicators(&mut self) {
+        if self.indicators.is_none() {
+            return;
+        }
         let statuses = self.state.window_statuses();
         if !statuses
             .iter()
             .any(|status| status.panel.is_some() && status.shown)
         {
-            self.indicators.sync(Vec::new());
+            self.indicators
+                .as_mut()
+                .expect("indicators enabled")
+                .sync(Vec::new());
             return;
         }
         let targets = on_screen_windows()
@@ -220,7 +235,10 @@ impl Session {
                 })
             })
             .collect();
-        self.indicators.sync(targets);
+        self.indicators
+            .as_mut()
+            .expect("indicators enabled")
+            .sync(targets);
     }
 
     fn apply(&mut self, effect: Effect) {
@@ -231,6 +249,9 @@ impl Session {
                 };
                 match self.windows[index].window.set_frame(frame) {
                     Some(applied) => {
+                        if applied != frame {
+                            tracing::warn!(?window, requested = ?frame, ?applied, "the requested frame was not fully applied");
+                        }
                         self.own.record(window, applied);
                         self.handle(Event::WindowFrameObserved {
                             window,

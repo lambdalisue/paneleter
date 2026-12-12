@@ -3,6 +3,8 @@
 //! than the Accessibility permission.
 
 #[cfg(any(test, target_os = "macos"))]
+mod frame_application;
+#[cfg(any(test, target_os = "macos"))]
 mod indicator_geometry;
 mod key_codes;
 mod own_frames;

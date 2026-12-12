@@ -82,15 +82,56 @@ impl Window {
     /// Moves and resizes the window, and returns the frame it has
     /// afterwards, which the application may have adjusted.
     pub fn set_frame(&self, frame: Rect) -> Option<Rect> {
-        let position = CGPoint::new(f64::from(frame.x), f64::from(frame.y));
-        let size = CGSize::new(f64::from(frame.w), f64::from(frame.h));
-        // The size is set on both sides of the position: a window may refuse
-        // a size that would reach past the edge of the display it is on
-        // before it moves, and a size set only first would be cut short.
-        set_value(&self.element, "AXSize", AXValueType::CGSize, size);
-        set_value(&self.element, "AXPosition", AXValueType::CGPoint, position);
-        set_value(&self.element, "AXSize", AXValueType::CGSize, size);
-        self.frame()
+        let application = unsafe { AXUIElement::new_application(self.pid) };
+        let enhanced = attribute(&application, "AXEnhancedUserInterface")
+            .ok()
+            .and_then(|value| value.downcast::<CFBoolean>().ok())
+            .is_some_and(|value| value.value());
+        // Enhanced accessibility can animate frame changes, leaving successive
+        // position and size writes out of sync. Restore the app's original mode
+        // after this operation rather than changing its accessibility policy.
+        crate::frame_application::without_enhanced_ui(
+            enhanced,
+            |enabled| {
+                tracing::debug!(
+                    pid = self.pid,
+                    enabled,
+                    "setting enhanced UI during frame application"
+                );
+                let name = CFString::from_static_str("AXEnhancedUserInterface");
+                let value: &CFType = CFBoolean::new(enabled).as_ref();
+                let code = unsafe { application.set_attribute_value(&name, value) };
+                if code != AXError::Success {
+                    tracing::warn!(
+                        pid = self.pid,
+                        code = code.0,
+                        "could not change enhanced UI during frame application"
+                    );
+                }
+            },
+            || self.apply_frame(frame),
+        )
+    }
+
+    fn apply_frame(&self, frame: Rect) -> Option<Rect> {
+        crate::frame_application::apply_frame(
+            frame,
+            |property, frame| match property {
+                crate::frame_application::Property::Size => set_value(
+                    &self.element,
+                    "AXSize",
+                    AXValueType::CGSize,
+                    CGSize::new(f64::from(frame.w), f64::from(frame.h)),
+                ),
+                crate::frame_application::Property::Position => set_value(
+                    &self.element,
+                    "AXPosition",
+                    AXValueType::CGPoint,
+                    CGPoint::new(f64::from(frame.x), f64::from(frame.y)),
+                ),
+            },
+            || self.frame(),
+        )
     }
 
     /// Brings the window to the front of its application and makes it the
@@ -193,5 +234,8 @@ fn set_value<T>(element: &AXUIElement, name: &'static str, kind: AXValueType, mu
     };
     let name = CFString::from_static_str(name);
     let value: &CFType = value.as_ref();
-    unsafe { element.set_attribute_value(&name, value) };
+    let code = unsafe { element.set_attribute_value(&name, value) };
+    if code != AXError::Success {
+        tracing::warn!(attribute = %name, code = code.0, "the window refused an attribute change");
+    }
 }
