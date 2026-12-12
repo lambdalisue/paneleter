@@ -21,15 +21,21 @@ nothing.
 | `place <panel>` | Sends the window to a panel, named by its number or alias |
 | `move <direction>` | Sends the window to the panel next to its own |
 | `move display <direction>` | Sends the window to the display next to its own |
+| `focus panel <panel>` | Focuses the front window in a panel, named by its number or alias |
 | `focus <direction>` | Focuses the window in the panel next to the focused one |
 | `focus display <direction>` | Focuses a window on the display next to the focused one |
 | `layout use <name>` | Puts one of the display's layouts in effect |
+| `layout next` | Switches to the next layout in the display's list, wrapping to the first |
 
 A direction is `left`, `right`, `up` or `down`.
 
 A command that names a panel or layout the display does not have does
 nothing. `layout use` accepts only a layout listed for that display, and
 changes only which layout is in effect: the layout file is never written.
+`layout next` uses the same display and list.
+
+`focus panel` stays on the focused window's display and Space. An empty
+panel leaves the focus unchanged.
 
 ## Moving between panels
 

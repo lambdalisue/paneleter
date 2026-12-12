@@ -31,9 +31,11 @@ impl FromStr for Request {
             ["place", rest @ ..] => argument(rest, "panel").map(Request::Place),
             ["move", "display", rest @ ..] => direction(rest).map(Request::MoveDisplay),
             ["focus", "display", rest @ ..] => direction(rest).map(Request::FocusDisplay),
+            ["focus", "panel", rest @ ..] => argument(rest, "panel").map(Request::FocusPanel),
             ["move", rest @ ..] => direction(rest).map(Request::Move),
             ["focus", rest @ ..] => direction(rest).map(Request::Focus),
             ["layout", "use", rest @ ..] => argument(rest, "layout").map(Request::LayoutUse),
+            ["layout", "next"] => Ok(Request::LayoutNext),
             _ => Err(fail("is not a command for the daemon".into())),
         }
     }

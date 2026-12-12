@@ -105,3 +105,8 @@ fn modifiers_become_the_systems_flags() {
         0x1B00
     );
 }
+
+#[test]
+fn insert_uses_the_mac_help_key_code() {
+    assert_eq!(key_code(hotkey("alt-insert").key, |_, _| None), Some(0x72));
+}

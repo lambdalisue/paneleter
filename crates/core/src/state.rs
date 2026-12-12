@@ -72,6 +72,8 @@ pub enum Event {
 pub enum Request {
     Place(String),
     LayoutUse(String),
+    LayoutNext,
+    FocusPanel(String),
     Move(Direction),
     Focus(Direction),
     MoveDisplay(Direction),
@@ -254,6 +256,30 @@ impl State {
                     placed.panel = Some(panel);
                     placed.raised = self.clock;
                     dirty.insert(space);
+                }
+            }
+            Event::Request(Request::FocusPanel(reference)) => {
+                if let Some((_, space)) = self.focused_window()
+                    && let Some((_, layout)) = self.layout_of_space(space)
+                    && let Some(panel) = layout.panel(&reference)
+                {
+                    focus = self
+                        .stacks(space, layout)
+                        .get(&panel)
+                        .and_then(|stack| stack.last().map(|(_, window)| *window));
+                }
+            }
+            Event::Request(Request::LayoutNext) => {
+                if let Some((_, space)) = self.focused_window()
+                    && let Some((screen, _)) = self.layout_of_space(space)
+                    && let Some(entry) = self.file.display(&screen.name)
+                    && let Some(index) = entry
+                        .layouts
+                        .iter()
+                        .position(|name| Some(name) == screen.layout.as_ref())
+                {
+                    let next = entry.layouts[(index + 1) % entry.layouts.len()].clone();
+                    return self.handle(Event::Request(Request::LayoutUse(next)));
                 }
             }
             Event::Request(Request::Move(direction)) => {

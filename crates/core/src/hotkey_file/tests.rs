@@ -315,3 +315,19 @@ mod display {
         assert_eq!(shown("cmd-shift-opt-ctrl-a"), "ctrl-alt-shift-super-a");
     }
 }
+
+#[test]
+fn insert_hotkeys_round_trip() {
+    let file = parse("[bindings]\n\"ctrl-alt-insert\" = \"place 1\"").unwrap();
+    assert_eq!(
+        file.bindings.keys().next().unwrap().to_string(),
+        "ctrl-alt-insert"
+    );
+}
+
+#[test]
+fn panel_focus_requires_exactly_one_panel_and_layout_next_takes_no_arguments() {
+    assert!(command_error("focus panel").contains("needs a panel"));
+    assert!(command_error("focus panel 1 2").contains("more words"));
+    assert!("layout next extra".parse::<Request>().is_err());
+}

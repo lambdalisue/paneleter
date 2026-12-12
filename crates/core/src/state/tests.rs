@@ -694,3 +694,151 @@ mod hotkeys {
         assert_ne!(press(&mut state, "cmd-alt-3"), []);
     }
 }
+
+mod direct_panel_focus {
+    use super::*;
+
+    fn request(state: &mut State, panel: &str) -> Vec<Effect> {
+        state.handle(Event::Request(
+            format!("focus panel {panel}").parse().unwrap(),
+        ))
+    }
+
+    #[test]
+    fn focuses_the_front_window_by_panel_number_or_alias() {
+        let mut state = state();
+        placed(&mut state, 1, "left");
+        placed(&mut state, 2, "left");
+        placed(&mut state, 3, "2");
+        for panel in ["1", "left"] {
+            assert_eq!(
+                request(&mut state, panel),
+                [Effect::Focus {
+                    window: WindowId(2)
+                }]
+            );
+        }
+        focus(&mut state, 1);
+        assert_eq!(
+            request(&mut state, "left"),
+            [Effect::Focus {
+                window: WindowId(1)
+            }]
+        );
+    }
+
+    #[test]
+    fn an_unplaced_window_can_focus_a_panel_on_its_display() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        open(&mut state, 2);
+        assert_eq!(
+            request(&mut state, "1"),
+            [Effect::Focus {
+                window: WindowId(1)
+            }]
+        );
+    }
+
+    #[test]
+    fn empty_unknown_and_out_of_range_panels_do_nothing() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        for panel in ["2", "missing", "0", "4"] {
+            assert!(request(&mut state, panel).is_empty());
+        }
+    }
+
+    #[test]
+    fn without_a_managed_focus_nothing_is_focused() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.handle(Event::UnmanagedFocused);
+        assert!(request(&mut state, "1").is_empty());
+    }
+
+    #[test]
+    fn focus_stays_on_the_current_space_and_display() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "Main", SPACE),
+            display(DisplayId(2), "Main", SpaceId(20)),
+        ]));
+        state.handle(Event::WindowSpaceChanged {
+            window: WindowId(1),
+            space: SpaceId(20),
+        });
+        open(&mut state, 2);
+        assert!(request(&mut state, "1").is_empty());
+        state.handle(Event::WindowSpaceChanged {
+            window: WindowId(1),
+            space: SPACE,
+        });
+        state.handle(Event::SpaceShown {
+            display: MAIN,
+            space: SpaceId(11),
+        });
+        state.handle(Event::WindowSpaceChanged {
+            window: WindowId(2),
+            space: SpaceId(11),
+        });
+        assert!(request(&mut state, "1").is_empty());
+    }
+}
+
+mod layout_cycling {
+    use super::*;
+
+    fn next(state: &mut State) -> Vec<Effect> {
+        state.handle(Event::Request("layout next".parse().unwrap()))
+    }
+
+    #[test]
+    fn cycles_in_display_order_and_wraps_to_the_first_layout() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        assert_eq!(next(&mut state), [set(1, SCREEN)]);
+        assert_eq!(state.screens[&MAIN].layout.as_deref(), Some("one"));
+        assert_eq!(next(&mut state), [set(1, rect(0, 0, 600, 900))]);
+        assert_eq!(state.screens[&MAIN].layout.as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn changes_only_the_focused_display_even_when_the_window_is_unplaced() {
+        let mut state = state();
+        state.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "Main", SPACE),
+            display(DisplayId(2), "Main", SpaceId(20)),
+        ]));
+        open(&mut state, 1);
+        assert!(next(&mut state).is_empty());
+        assert_eq!(state.screens[&MAIN].layout.as_deref(), Some("one"));
+        assert_eq!(state.screens[&DisplayId(2)].layout.as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn a_single_layout_does_not_move_windows() {
+        let mut state = state_with(&CONFIG.replace("[\"two\", \"one\"]", "[\"two\"]"));
+        placed(&mut state, 1, "1");
+        assert!(next(&mut state).is_empty());
+        assert_eq!(state.screens[&MAIN].layout.as_deref(), Some("two"));
+    }
+
+    #[test]
+    fn without_a_managed_focus_or_layout_nothing_changes() {
+        let mut state = state();
+        assert!(next(&mut state).is_empty());
+        open(&mut state, 1);
+        state.handle(Event::UnmanagedFocused);
+        assert!(next(&mut state).is_empty());
+        state.handle(Event::DisplaysChanged(vec![display(
+            MAIN,
+            "Unmanaged",
+            SPACE,
+        )]));
+        focus(&mut state, 1);
+        assert!(next(&mut state).is_empty());
+        assert_eq!(state.screens[&MAIN].layout, None);
+    }
+}

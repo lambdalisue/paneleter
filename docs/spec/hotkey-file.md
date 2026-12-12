@@ -63,7 +63,7 @@ The modifiers may come in any order, and the key comes last.
 - Keys: the letters `a` to `z` and the digits `0` to `9`, named by the
   character the key types in the active keyboard layout; `f1` to `f20`;
   `left`, `right`, `up`, `down`, `space`, `tab`, `return`, `escape`,
-  `backspace`, `delete`, `home`, `end`, `pageup` and `pagedown`.
+  `backspace`, `insert`, `delete`, `home`, `end`, `pageup` and `pagedown`.
 
 A hotkey needs at least one modifier other than `shift`, unless its key is a
 function key, so that a binding never takes a key away from typing. Two

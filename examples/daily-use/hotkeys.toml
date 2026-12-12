@@ -17,7 +17,16 @@
 "ctrl-alt-up" = "move display up"
 "ctrl-alt-right" = "move display right"
 
+"ctrl-alt-space" = "layout next"
+
 # Aliases preserve the physical key positions when switching to 2x2.
+"alt-insert" = "focus panel insert"
+"alt-home" = "focus panel home"
+"alt-pageup" = "focus panel pageup"
+"alt-delete" = "focus panel delete"
+"alt-end" = "focus panel end"
+"alt-pagedown" = "focus panel pagedown"
+"ctrl-alt-insert" = "place insert"
 "ctrl-alt-home" = "place home"
 "ctrl-alt-pageup" = "place pageup"
 "ctrl-alt-delete" = "place delete"

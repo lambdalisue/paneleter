@@ -48,3 +48,57 @@ fn daily_use_hotkeys_load() {
         .parse()
         .expect("the daily-use hotkeys should load");
 }
+
+#[test]
+fn daily_use_binds_every_requested_navigation_command() {
+    use paneleter_core::{Direction, Request};
+
+    let file: HotkeyFile = include_str!("../../../examples/daily-use/hotkeys.toml")
+        .parse()
+        .unwrap();
+    assert_eq!(file.bindings.len(), 29);
+    for (key, direction) in [
+        ("h", Direction::Left),
+        ("j", Direction::Down),
+        ("k", Direction::Up),
+        ("l", Direction::Right),
+    ] {
+        assert_eq!(
+            file.bindings[&format!("alt-{key}").parse().unwrap()],
+            Request::Focus(direction)
+        );
+        assert_eq!(
+            file.bindings[&format!("ctrl-alt-{key}").parse().unwrap()],
+            Request::Move(direction)
+        );
+    }
+    for (key, direction) in [
+        ("left", Direction::Left),
+        ("down", Direction::Down),
+        ("up", Direction::Up),
+        ("right", Direction::Right),
+    ] {
+        assert_eq!(
+            file.bindings[&format!("alt-{key}").parse().unwrap()],
+            Request::FocusDisplay(direction)
+        );
+        assert_eq!(
+            file.bindings[&format!("ctrl-alt-{key}").parse().unwrap()],
+            Request::MoveDisplay(direction)
+        );
+    }
+    for key in ["insert", "home", "pageup", "delete", "end", "pagedown"] {
+        assert_eq!(
+            file.bindings[&format!("alt-{key}").parse().unwrap()],
+            Request::FocusPanel(key.into())
+        );
+        assert_eq!(
+            file.bindings[&format!("ctrl-alt-{key}").parse().unwrap()],
+            Request::Place(key.into())
+        );
+    }
+    assert_eq!(
+        file.bindings[&"ctrl-alt-space".parse().unwrap()],
+        Request::LayoutNext
+    );
+}

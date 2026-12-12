@@ -17,9 +17,11 @@ usage: paneleter daemon [--layouts PATH] [--hotkeys PATH]
        paneleter place <panel>
        paneleter move <direction>
        paneleter move display <direction>
+       paneleter focus panel <panel>
        paneleter focus <direction>
        paneleter focus display <direction>
        paneleter layout use <name>
+       paneleter layout next
 
 A direction is left, right, up or down. Every command but `daemon` acts on
 the running daemon.";

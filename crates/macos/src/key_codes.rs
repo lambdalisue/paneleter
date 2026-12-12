@@ -25,6 +25,7 @@ pub fn key_code(key: Key, typed: impl Fn(u16, bool) -> Option<char>) -> Option<u
         Key::Return => Some(0x24),
         Key::Escape => Some(0x35),
         Key::Backspace => Some(0x33),
+        Key::Insert => Some(0x72),
         Key::Delete => Some(0x75),
         Key::Home => Some(0x73),
         Key::End => Some(0x77),

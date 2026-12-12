@@ -32,25 +32,25 @@ Alt is Option on macOS. Alt + hjkl focuses adjacent occupied panels;
 Ctrl + Alt + hjkl moves a placed window to an adjacent panel. Arrow keys
 with the same modifiers navigate between displays.
 
-Ctrl + Alt + Home, PageUp, Delete, End and PageDown place the focused window
-in the corresponding panel of the 3x2 navigation-key arrangement. In 2x2,
-PageUp and PageDown address the right column; Home and End do nothing.
-Delete means forward delete, not Backspace.
+Ctrl + Alt + Space cycles layouts on the focused window's display, in the
+order listed above.
 
-## Operations not supported by the current binary
+Alt + Insert, Home, PageUp, Delete, End and PageDown focus panels 1 through
+6 of either 3x2 layout. Ctrl + Alt with those keys places the focused window
+in the corresponding panel. In 2x2, Insert and PageUp address the top row,
+and Delete and PageDown address the bottom row; Home and End do nothing.
+Delete means forward delete, not Backspace. Insert uses the Help key on a
+Mac keyboard, or Insert on an external keyboard that sends that key code.
 
-The requested Insert bindings, direct focus of a numbered panel, and
-Ctrl + Alt + Space to cycle layouts require application changes. They are
-omitted from `hotkeys.toml` so that it remains loadable by the current
-binary.
+Direct panel focus leaves the focus unchanged when the panel is empty.
+The portrait layouts use hjkl for panel navigation and the arrow keys for
+display navigation; the six direct panel keys are only assigned in the
+landscape layouts.
 
-Until layout cycling is available, select a layout explicitly on the
-focused window's display:
+To use the standard configuration paths, copy `layouts.toml` and
+`hotkeys.toml` into `~/.config/paneleter/` (or `$XDG_CONFIG_HOME/paneleter/`)
+and run:
 
 ```sh
-paneleter layout use wide-3x2
-paneleter layout use wide-3x2-center
-paneleter layout use wide-2x2
-paneleter layout use portrait-1x3
-paneleter layout use portrait-1x2
+nix develop -c cargo run -p paneleter -- daemon
 ```
