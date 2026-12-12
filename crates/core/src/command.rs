@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
 use crate::error::Problem;
-use crate::{Direction, Request};
+use crate::{Direction, Request, StackDirection};
 
 /// A command as it is written after `paneleter` on the command line,
 /// limited to those that act on the running daemon.
@@ -31,6 +31,14 @@ impl FromStr for Request {
             ["place", rest @ ..] => argument(rest, "panel").map(Request::Place),
             ["move", "display", rest @ ..] => direction(rest).map(Request::MoveDisplay),
             ["focus", "display", rest @ ..] => direction(rest).map(Request::FocusDisplay),
+            ["focus", "stack", rest @ ..] => {
+                let word = argument(rest, "stack direction")?;
+                match word.as_str() {
+                    "next" => Ok(Request::FocusStack(StackDirection::Next)),
+                    "previous" => Ok(Request::FocusStack(StackDirection::Previous)),
+                    _ => Err(fail(format!("names an unknown stack direction `{word}`"))),
+                }
+            }
             ["focus", "panel", rest @ ..] => argument(rest, "panel").map(Request::FocusPanel),
             ["move", rest @ ..] => direction(rest).map(Request::Move),
             ["focus", rest @ ..] => direction(rest).map(Request::Focus),

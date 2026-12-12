@@ -842,3 +842,94 @@ mod layout_cycling {
         assert_eq!(state.screens[&MAIN].layout, None);
     }
 }
+
+mod stack_focus {
+    use super::*;
+
+    fn step(state: &mut State, direction: &str) -> Vec<Effect> {
+        state.handle(Event::Request(
+            format!("focus stack {direction}").parse().unwrap(),
+        ))
+    }
+
+    fn visit(state: &mut State, direction: &str, expected: u64) {
+        assert_eq!(
+            step(state, direction),
+            [Effect::Focus {
+                window: WindowId(expected)
+            }]
+        );
+        // The platform reports focus after carrying out the effect.
+        focus(state, expected);
+    }
+
+    #[test]
+    fn next_and_previous_visit_every_window_in_placement_order_and_wrap() {
+        let mut state = state();
+        for id in [9, 3, 7] {
+            placed(&mut state, id, "1");
+        }
+        for id in [9, 3, 7, 9] {
+            visit(&mut state, "next", id);
+        }
+        for id in [7, 3, 9, 7] {
+            visit(&mut state, "previous", id);
+        }
+    }
+
+    #[test]
+    fn a_closed_window_is_skipped() {
+        let mut state = state();
+        for id in [1, 2, 3] {
+            placed(&mut state, id, "1");
+        }
+        state.handle(Event::WindowClosed {
+            window: WindowId(2),
+        });
+        visit(&mut state, "next", 1);
+        visit(&mut state, "next", 3);
+    }
+
+    #[test]
+    fn other_panels_and_spaces_are_never_visited() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "1");
+        placed(&mut state, 3, "2");
+        placed(&mut state, 4, "1");
+        state.handle(Event::WindowSpaceChanged {
+            window: WindowId(4),
+            space: SpaceId(99),
+        });
+        focus(&mut state, 2);
+        visit(&mut state, "next", 1);
+        visit(&mut state, "previous", 2);
+    }
+
+    #[test]
+    fn a_single_window_unplaced_window_or_missing_focus_does_nothing() {
+        let mut state = state();
+        assert!(step(&mut state, "next").is_empty());
+        placed(&mut state, 1, "1");
+        for direction in ["next", "previous"] {
+            assert!(step(&mut state, direction).is_empty());
+        }
+        open(&mut state, 2);
+        assert!(step(&mut state, "next").is_empty());
+        state.handle(Event::UnmanagedFocused);
+        assert!(step(&mut state, "previous").is_empty());
+    }
+
+    #[test]
+    fn placing_a_window_again_moves_it_to_the_end_of_the_cycle() {
+        let mut state = state();
+        for id in [1, 2, 3] {
+            placed(&mut state, id, "1");
+        }
+        focus(&mut state, 1);
+        place(&mut state, "1");
+        visit(&mut state, "next", 2);
+        visit(&mut state, "next", 3);
+        visit(&mut state, "next", 1);
+    }
+}

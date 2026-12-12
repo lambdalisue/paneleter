@@ -32,6 +32,9 @@ Alt is Option on macOS. Alt + hjkl focuses adjacent occupied panels;
 Ctrl + Alt + hjkl moves a placed window to an adjacent panel. Arrow keys
 with the same modifiers navigate between displays.
 
+Alt + n and Alt + p cycle forward and backward through windows in the
+current panel, in placement order, wrapping at either end.
+
 Ctrl + Alt + Space cycles layouts on the focused window's display, in the
 order listed above.
 

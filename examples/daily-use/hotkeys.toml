@@ -1,4 +1,6 @@
 [bindings]
+"alt-n" = "focus stack next"
+"alt-p" = "focus stack previous"
 "alt-h" = "focus left"
 "alt-j" = "focus down"
 "alt-k" = "focus up"

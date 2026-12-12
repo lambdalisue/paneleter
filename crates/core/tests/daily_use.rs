@@ -51,12 +51,18 @@ fn daily_use_hotkeys_load() {
 
 #[test]
 fn daily_use_binds_every_requested_navigation_command() {
-    use paneleter_core::{Direction, Request};
+    use paneleter_core::{Direction, Request, StackDirection};
 
     let file: HotkeyFile = include_str!("../../../examples/daily-use/hotkeys.toml")
         .parse()
         .unwrap();
-    assert_eq!(file.bindings.len(), 29);
+    assert_eq!(file.bindings.len(), 31);
+    for (key, direction) in [("n", StackDirection::Next), ("p", StackDirection::Previous)] {
+        assert_eq!(
+            file.bindings[&format!("alt-{key}").parse().unwrap()],
+            Request::FocusStack(direction)
+        );
+    }
     for (key, direction) in [
         ("h", Direction::Left),
         ("j", Direction::Down),

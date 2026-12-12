@@ -74,10 +74,17 @@ pub enum Request {
     LayoutUse(String),
     LayoutNext,
     FocusPanel(String),
+    FocusStack(StackDirection),
     Move(Direction),
     Focus(Direction),
     MoveDisplay(Direction),
     FocusDisplay(Direction),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StackDirection {
+    Next,
+    Previous,
 }
 
 /// What the platform is asked to do.
@@ -109,6 +116,9 @@ struct Window {
     /// When the window last came to the front of its panel; the larger, the
     /// nearer the front.
     raised: u64,
+    /// Focus changes the cascade order, so traversal keeps its own order
+    /// to let repeated commands reach more than two windows.
+    placed: u64,
 }
 
 /// Everything paneleter knows about the windows it manages. `handle` turns
@@ -180,6 +190,7 @@ impl State {
                         space,
                         panel: None,
                         raised: 0,
+                        placed: 0,
                     },
                 );
             }
@@ -251,11 +262,28 @@ impl State {
                     && let Some((_, layout)) = self.layout_of_space(space)
                     && let Some(panel) = layout.panel(&reference)
                 {
-                    self.clock += 1;
-                    let placed = self.windows.get_mut(&window).expect("focused window");
-                    placed.panel = Some(panel);
-                    placed.raised = self.clock;
+                    self.put(window, space, panel);
                     dirty.insert(space);
+                }
+            }
+            Event::Request(Request::FocusStack(direction)) => {
+                if let Some((window, space, panel, _)) = self.focused_in_panel() {
+                    let mut stack: Vec<_> = self
+                        .windows
+                        .iter()
+                        .filter(|(_, w)| w.space == space && w.panel == Some(panel))
+                        .map(|(&id, w)| (w.placed, id))
+                        .collect();
+                    stack.sort();
+                    if stack.len() > 1
+                        && let Some(index) = stack.iter().position(|(_, id)| *id == window)
+                    {
+                        let next = match direction {
+                            StackDirection::Next => (index + 1) % stack.len(),
+                            StackDirection::Previous => (index + stack.len() - 1) % stack.len(),
+                        };
+                        focus = Some(stack[next].1);
+                    }
                 }
             }
             Event::Request(Request::FocusPanel(reference)) => {
@@ -381,6 +409,7 @@ impl State {
         moved.space = space;
         moved.panel = Some(panel);
         moved.raised = self.clock;
+        moved.placed = self.clock;
         if self.focused == Some(window) {
             self.note_focus(window);
         }

@@ -21,6 +21,7 @@ nothing.
 | `place <panel>` | Sends the window to a panel, named by its number or alias |
 | `move <direction>` | Sends the window to the panel next to its own |
 | `move display <direction>` | Sends the window to the display next to its own |
+| `focus stack <next/previous>` | Focuses the next or previous window in the same panel |
 | `focus panel <panel>` | Focuses the front window in a panel, named by its number or alias |
 | `focus <direction>` | Focuses the window in the panel next to the focused one |
 | `focus display <direction>` | Focuses a window on the display next to the focused one |
@@ -71,3 +72,11 @@ next to the focused one in that direction.
 
 A display that paneleter leaves alone, because no entry of the layout file
 applies to it, is not a destination.
+
+## Moving within a stack
+
+`focus stack next` and `focus stack previous` cycle through the windows in
+the focused window's panel and Space, wrapping at either end. The cycle
+follows the order windows were placed in the panel; focusing a window does
+not change that order. Placing a window again puts it at the end. A stack
+with only one window leaves the focus unchanged.

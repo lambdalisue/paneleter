@@ -17,6 +17,7 @@ usage: paneleter daemon [--layouts PATH] [--hotkeys PATH]
        paneleter place <panel>
        paneleter move <direction>
        paneleter move display <direction>
+       paneleter focus stack <next/previous>
        paneleter focus panel <panel>
        paneleter focus <direction>
        paneleter focus display <direction>

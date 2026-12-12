@@ -331,3 +331,14 @@ fn panel_focus_requires_exactly_one_panel_and_layout_next_takes_no_arguments() {
     assert!(command_error("focus panel 1 2").contains("more words"));
     assert!("layout next extra".parse::<Request>().is_err());
 }
+
+#[test]
+fn stack_focus_rejects_missing_unknown_and_extra_directions() {
+    for text in [
+        "focus stack",
+        "focus stack sideways",
+        "focus stack next extra",
+    ] {
+        assert!(text.parse::<Request>().is_err());
+    }
+}
