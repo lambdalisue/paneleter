@@ -257,6 +257,17 @@ impl Session {
     }
 
     fn focused(&mut self, window: Window) {
+        // Finder, at least, names the application instead of the window in a
+        // focused-window notification; taken as an unmanaged window, it would
+        // drop the focus the window just got.
+        if window.is_window() {
+            self.take_focus(window);
+        } else {
+            self.focus_of(window.pid());
+        }
+    }
+
+    fn take_focus(&mut self, window: Window) {
         self.open(window.clone());
         match self.id_of(&window) {
             Some(id) => self.handle(Event::WindowFocused { window: id }),
@@ -283,8 +294,13 @@ impl Session {
 
     fn activated(&mut self, pid: i32) {
         self.adopt(pid);
+        self.focus_of(pid);
+    }
+
+    /// Takes the focused window of the application running as `pid`.
+    fn focus_of(&mut self, pid: i32) {
         match focused_window(pid) {
-            Ok(window) => self.focused(window),
+            Ok(window) => self.take_focus(window),
             Err(error) => {
                 tracing::debug!(pid, %error, "no focused window");
                 self.handle(Event::UnmanagedFocused);

@@ -56,8 +56,14 @@ impl Window {
     /// than a panel, sheet, dialog or other window paneleter should not
     /// place.
     pub fn is_standard(&self) -> bool {
-        string(&self.element, "AXRole").as_deref() == Some("AXWindow")
+        self.is_window()
             && string(&self.element, "AXSubrole").as_deref() == Some("AXStandardWindow")
+    }
+
+    /// Whether the element is a window at all, rather than the application
+    /// or another element that a notification may name in its place.
+    pub fn is_window(&self) -> bool {
+        string(&self.element, "AXRole").as_deref() == Some("AXWindow")
     }
 
     /// The frame in global coordinates: the origin is the top-left corner of
