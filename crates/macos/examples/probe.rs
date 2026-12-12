@@ -27,7 +27,7 @@ mod probe {
     use paneleter_core::Rect;
     use paneleter_macos::{
         Change, Observer, OwnFrames, Window, application_windows, applications, displays,
-        focused_window, frontmost_application, is_trusted,
+        focused_window, frontmost_application, is_trusted, window_spaces,
     };
 
     pub fn run(args: Vec<String>) -> ExitCode {
@@ -91,7 +91,10 @@ mod probe {
     fn list(mtm: MainThreadMarker) {
         println!("displays:");
         for display in displays(mtm) {
-            println!("  {:?} {:?} {:?}", display.id, display.name, display.frame);
+            println!(
+                "  {:?} {:?} {:?} {:?}",
+                display.id, display.name, display.frame, display.space
+            );
         }
         let focused = frontmost_application().and_then(|pid| focused_window(pid).ok());
         println!("windows:");
@@ -102,9 +105,10 @@ mod probe {
                 " "
             };
             println!(
-                "{mark} {n:>3} {app} — {:?} {:?}",
+                "{mark} {n:>3} {app} — {:?} {:?} space {:?}",
                 window.title().unwrap_or_default(),
-                window.frame()
+                window.frame(),
+                window_spaces(&window)
             );
         }
     }

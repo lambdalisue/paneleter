@@ -8,18 +8,20 @@ use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_app_kit::{
-    NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
+    NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace,
+    NSWorkspaceActiveSpaceDidChangeNotification, NSWorkspaceApplicationKey,
     NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidLaunchApplicationNotification,
     NSWorkspaceDidTerminateApplicationNotification,
 };
 use objc2_foundation::{NSNotification, NSNotificationName, NSObjectProtocol};
 use paneleter_core::{
-    DisplayInfo, Effect, Event, LayoutFile, Rect, Request, SpaceId, State, WindowId,
+    DisplayId, DisplayInfo, Effect, Event, LayoutFile, Rect, Request, SpaceId, State, WindowId,
 };
 
+use crate::spaces::window_spaces;
 use crate::{
     Change, DisplayWatch, Observer, OwnFrames, Window, activate, application_windows, applications,
-    displays, focused_window, frontmost_application,
+    displays, focused_window, frontmost_application, shown_space, window_space,
 };
 
 /// The core's state wired to the desktop: window changes become events,
@@ -107,7 +109,8 @@ impl Session {
                         // The notifications of this change are dropped, so the
                         // Space it lands on is noted here, where the core
                         // already put it.
-                        self.windows[index].space = self.space_at(Some(applied));
+                        self.windows[index].space =
+                            self.space_of(&self.windows[index].window, Some(applied));
                     }
                     None => tracing::debug!(?window, ?frame, "the window refused a frame"),
                 }
@@ -171,7 +174,7 @@ impl Session {
         }
         let id = WindowId(self.next_id);
         self.next_id += 1;
-        let space = self.space_at(window.frame());
+        let space = self.space_of(&window, window.frame());
         self.windows.push(Known { id, window, space });
         self.handle(Event::WindowOpened { window: id, space });
     }
@@ -196,7 +199,7 @@ impl Session {
         // The window is released first, so the core does not send it into a
         // panel on the Space the user dragged it to.
         self.handle(Event::WindowMoved { window: id, frame });
-        let space = self.space_at(Some(frame));
+        let space = self.space_of(window, Some(frame));
         if space != self.windows[index].space {
             self.windows[index].space = space;
             self.handle(Event::WindowSpaceChanged { window: id, space });
@@ -255,7 +258,71 @@ impl Session {
     /// The Space of the display holding the centre of `frame`, or of the
     /// first display when it lies on none. Each display counts as showing
     /// one Space, as `displays` reports them.
-    fn space_at(&self, frame: Option<Rect>) -> SpaceId {
+    /// The Space `window` is on, as the window server reports it, or else
+    /// the one shown where its frame lies.
+    fn space_of(&self, window: &Window, frame: Option<Rect>) -> SpaceId {
+        let spaces = window_spaces(window).unwrap_or_default();
+        self.space_among(&spaces, frame)
+    }
+
+    /// The Space a window on window server Spaces `spaces` is on, judged by
+    /// the display holding `frame`.
+    fn space_among(&self, spaces: &[u64], frame: Option<Rect>) -> SpaceId {
+        let Some(display) = self.display_at(frame) else {
+            return SpaceId(0);
+        };
+        let Ok(id) = u32::try_from(display.id.0) else {
+            return display.space;
+        };
+        // The Space shown is the one the core was told of, not read again, so
+        // the window lands on a Space the core knows.
+        window_space(spaces, shown_space(display.space), id)
+    }
+
+    /// A display switched Space, or the user sent a window to another Space
+    /// through Mission Control; neither tells the window itself.
+    fn spaces_changed(&mut self) {
+        let before: BTreeMap<DisplayId, SpaceId> =
+            self.displays.iter().map(|d| (d.id, d.space)).collect();
+        self.displays = displays(self.mtm);
+        for display in self.displays.clone() {
+            if before.get(&display.id) != Some(&display.space) {
+                self.handle(Event::SpaceShown {
+                    display: display.id,
+                    space: display.space,
+                });
+            }
+        }
+        let moved: Vec<(usize, SpaceId)> = self
+            .windows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, known)| {
+                // A window whose Spaces cannot be read keeps the one it had:
+                // it may lie on a Space no longer shown, so the shown one is
+                // no better a guess.
+                let spaces = window_spaces(&known.window)?;
+                let space = self.space_among(&spaces, known.window.frame());
+                (space != known.space).then_some((index, space))
+            })
+            .collect();
+        for (index, space) in moved {
+            self.windows[index].space = space;
+            let window = self.windows[index].id;
+            self.handle(Event::WindowSpaceChanged { window, space });
+        }
+        // Applications list only the windows of the Spaces being shown, so the
+        // windows of a Space shown for the first time join now.
+        let pids: Vec<i32> = self.observers.keys().copied().collect();
+        for pid in pids {
+            for window in application_windows(pid) {
+                self.open(window);
+            }
+        }
+    }
+
+    /// The display holding the centre of `frame`, or the first display.
+    fn display_at(&self, frame: Option<Rect>) -> Option<&DisplayInfo> {
         let on = |display: &&DisplayInfo| {
             frame.is_some_and(|frame| {
                 let (x, y) = (frame.x + frame.w / 2, frame.y + frame.h / 2);
@@ -263,16 +330,12 @@ impl Session {
                 d.x <= x && x < d.x + d.w && d.y <= y && y < d.y + d.h
             })
         };
-        self.displays
-            .iter()
-            .find(on)
-            .or(self.displays.first())
-            .map_or(SpaceId(0), |display| display.space)
+        self.displays.iter().find(on).or(self.displays.first())
     }
 }
 
 /// Subscribes the session to applications launching, quitting and coming to
-/// the front. The returned tokens keep the subscriptions alive.
+/// the front, and to switches of Space. The returned tokens keep the subscriptions alive.
 fn workspace_observers(
     session: &Rc<RefCell<Session>>,
 ) -> Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>> {
@@ -295,8 +358,27 @@ fn workspace_observers(
         });
         unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) }
     };
+    let spaces = {
+        let this = Rc::downgrade(session);
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            if let Some(session) = this.upgrade()
+                && let Ok(mut session) = session.try_borrow_mut()
+            {
+                session.spaces_changed();
+            }
+        });
+        unsafe {
+            center.addObserverForName_object_queue_usingBlock(
+                Some(NSWorkspaceActiveSpaceDidChangeNotification),
+                None,
+                None,
+                &block,
+            )
+        }
+    };
     unsafe {
         vec![
+            spaces,
             subscribe(
                 NSWorkspaceDidLaunchApplicationNotification,
                 Session::launched,

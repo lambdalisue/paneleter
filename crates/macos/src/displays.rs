@@ -1,6 +1,8 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
+use crate::display_space;
+use crate::spaces::shown_spaces;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
 use objc2_core_graphics::{
@@ -9,13 +11,13 @@ use objc2_core_graphics::{
     CGGetActiveDisplayList,
 };
 use objc2_foundation::{NSNumber, ns_string};
-use paneleter_core::{DisplayId, DisplayInfo, Rect, SpaceId};
+use paneleter_core::{DisplayId, DisplayInfo, Rect};
 
 /// The displays in use, with their frames in the global coordinates windows
 /// use. AppKit must be asked for the names, so this runs on the main thread.
 ///
-/// Spaces are not told apart yet: each display counts as showing one Space,
-/// numbered after the display.
+/// Each display carries the Space it shows. Where that cannot be read, the
+/// display counts as showing one Space, numbered after the display.
 pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
     let mut ids = [0 as CGDirectDisplayID; 32];
     let mut count = 0;
@@ -37,8 +39,9 @@ pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
             ))
         })
         .collect();
-    ids[..count as usize]
-        .iter()
+    let ids = &ids[..count as usize];
+    let shown = shown_spaces(ids);
+    ids.iter()
         .map(|&id| {
             let bounds = CGDisplayBounds(id);
             DisplayInfo {
@@ -54,7 +57,7 @@ pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
                     w: bounds.size.width.round() as i32,
                     h: bounds.size.height.round() as i32,
                 },
-                space: SpaceId(u64::from(id)),
+                space: display_space(shown.get(&id).copied(), id),
             }
         })
         .collect()

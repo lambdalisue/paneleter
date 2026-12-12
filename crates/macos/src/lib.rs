@@ -3,6 +3,7 @@
 //! than the Accessibility permission.
 
 mod own_frames;
+mod space_key;
 
 #[cfg(target_os = "macos")]
 mod applications;
@@ -16,6 +17,8 @@ mod observer;
 mod run_loop;
 #[cfg(target_os = "macos")]
 mod session;
+#[cfg(target_os = "macos")]
+mod spaces;
 
 #[cfg(target_os = "macos")]
 pub use applications::*;
@@ -30,3 +33,6 @@ pub use own_frames::*;
 pub use run_loop::*;
 #[cfg(target_os = "macos")]
 pub use session::*;
+pub use space_key::*;
+#[cfg(target_os = "macos")]
+pub use spaces::window_spaces;
