@@ -1,0 +1,9 @@
+[package]
+name = "paneleter-core"
+description = "Platform-independent layout and state for paneleter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
