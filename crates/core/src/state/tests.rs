@@ -1134,3 +1134,26 @@ mod layout_remapping {
         assert_eq!(state.windows[&WindowId(7)].panel, Some(2));
     }
 }
+
+#[test]
+fn focus_moves_from_a_free_windows_inferred_panel_and_skips_empty_panels() {
+    let mut state = state();
+    placed(&mut state, 1, "1");
+    open(&mut state, 2);
+    state.handle(Event::WindowFrameObserved {
+        window: WindowId(2),
+        frame: rect(650, 550, 200, 200),
+    });
+    assert_eq!(
+        state.handle(Event::Request(Request::Focus(Direction::Left))),
+        [Effect::Focus {
+            window: WindowId(1)
+        }]
+    );
+    assert_eq!(state.windows[&WindowId(2)].panel, None);
+    assert!(
+        state
+            .handle(Event::Request(Request::Focus(Direction::Right)))
+            .is_empty()
+    );
+}

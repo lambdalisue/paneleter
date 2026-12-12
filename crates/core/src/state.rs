@@ -334,11 +334,7 @@ impl State {
                 }
             }
             Event::Request(Request::Move(direction)) => {
-                if let Some((window, space)) = self.focused_window()
-                    && let Some(panel) = self.windows[&window]
-                        .panel
-                        .or_else(|| self.panel_at_window_center(window, space))
-                    && let Some((_, layout)) = self.layout_of_space(space)
+                if let Some((window, space, panel, layout)) = self.focused_at_panel()
                     && let Some(target) = layout.move_target(panel, direction)
                 {
                     self.put(window, space, target);
@@ -346,7 +342,7 @@ impl State {
                 }
             }
             Event::Request(Request::Focus(direction)) => {
-                if let Some((_, space, panel, layout)) = self.focused_in_panel() {
+                if let Some((_, space, panel, layout)) = self.focused_at_panel() {
                     let stacks = self.stacks(space, layout);
                     let occupied = stacks.keys().copied().collect();
                     focus = layout
@@ -523,6 +519,15 @@ impl State {
         let frame = self.windows.get(&window)?.frame?;
         let (screen, layout) = self.layout_of_space(space)?;
         layout.panel_at_center(self.file.grid, self.file.gap, screen.frame, frame)
+    }
+
+    fn focused_at_panel(&self) -> Option<(WindowId, SpaceId, usize, &Layout)> {
+        let (window, space) = self.focused_window()?;
+        let (_, layout) = self.layout_of_space(space)?;
+        let panel = self.windows[&window]
+            .panel
+            .or_else(|| self.panel_at_window_center(window, space))?;
+        (panel < layout.panels.len()).then_some((window, space, panel, layout))
     }
 
     /// The focused window, its Space, and its panel in the layout in effect

@@ -55,7 +55,7 @@ stop at the edge of its grid; reaching another display is what `move
 display` and `focus display` are for.
 
 An unplaced window uses the panel containing its center as the starting
-panel for `move`. `place --center` places it directly in that panel.
+panel for `move` and `focus`. `place --center` places it directly in that panel.
 These commands use the panels before any borrowing by gravity. A center
 in a gap or outside all panels selects the nearest panel; a tie selects
 the first panel in layout order. If the window's frame cannot be read,
