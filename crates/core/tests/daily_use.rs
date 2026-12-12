@@ -56,7 +56,11 @@ fn daily_use_binds_every_requested_navigation_command() {
     let file: HotkeyFile = include_str!("../../../examples/daily-use/hotkeys.toml")
         .parse()
         .unwrap();
-    assert_eq!(file.bindings.len(), 31);
+    assert_eq!(file.bindings.len(), 32);
+    assert_eq!(
+        file.bindings[&"ctrl-alt-return".parse().unwrap()],
+        Request::PlaceAtCenter
+    );
     for (key, direction) in [("n", StackDirection::Next), ("p", StackDirection::Previous)] {
         assert_eq!(
             file.bindings[&format!("alt-{key}").parse().unwrap()],

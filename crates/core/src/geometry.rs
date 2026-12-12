@@ -52,6 +52,37 @@ impl Cells {
 }
 
 impl Layout {
+    /// Finds the base panel containing the window center, or the nearest
+    /// rectangle when the center lies in a gap or outside the panels.
+    pub fn panel_at_center(
+        &self,
+        grid: Grid,
+        gap: Gap,
+        screen: Rect,
+        frame: Rect,
+    ) -> Option<usize> {
+        if frame.w <= 0 || frame.h <= 0 || screen.w <= 0 || screen.h <= 0 {
+            return None;
+        }
+        let cx = 2 * i64::from(frame.x) + i64::from(frame.w);
+        let cy = 2 * i64::from(frame.y) + i64::from(frame.h);
+        self.panels
+            .iter()
+            .enumerate()
+            .min_by_key(|(index, panel)| {
+                let area = to_pixels(Cells::of(panel), grid, gap, screen);
+                let left = 2 * i64::from(area.x);
+                let top = 2 * i64::from(area.y);
+                let right = left + 2 * i64::from(area.w);
+                let bottom = top + 2 * i64::from(area.h);
+                let contains = left <= cx && cx < right && top <= cy && cy < bottom;
+                let dx = i128::from((left - cx).max(cx - right).max(0));
+                let dy = i128::from((top - cy).max(cy - bottom).max(0));
+                (!contains, dx * dx + dy * dy, *index)
+            })
+            .map(|(index, _)| index)
+    }
+
     /// The area on `screen` of each occupied panel, keyed by panel index:
     /// its own cells grown by gravity over the empty panels it borrows.
     pub fn areas(

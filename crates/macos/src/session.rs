@@ -158,6 +158,10 @@ impl Session {
                 match self.windows[index].window.set_frame(frame) {
                     Some(applied) => {
                         self.own.record(window, applied);
+                        self.handle(Event::WindowFrameObserved {
+                            window,
+                            frame: applied,
+                        });
                         // The notifications of this change are dropped, so the
                         // Space it lands on is noted here, where the core
                         // already put it.
@@ -226,9 +230,13 @@ impl Session {
         }
         let id = WindowId(self.next_id);
         self.next_id += 1;
-        let space = self.space_of(&window, window.frame());
+        let frame = window.frame();
+        let space = self.space_of(&window, frame);
         self.windows.push(Known { id, window, space });
         self.handle(Event::WindowOpened { window: id, space });
+        if let Some(frame) = frame {
+            self.handle(Event::WindowFrameObserved { window: id, frame });
+        }
     }
 
     fn close(&mut self, id: WindowId) {

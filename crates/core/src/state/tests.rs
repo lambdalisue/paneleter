@@ -933,3 +933,90 @@ mod stack_focus {
         visit(&mut state, "next", 1);
     }
 }
+
+mod free_window_placement {
+    use super::*;
+
+    fn free_at(state: &mut State, frame: Rect) {
+        open(state, 1);
+        state.handle(Event::WindowMoved {
+            window: WindowId(1),
+            frame,
+        });
+    }
+
+    #[test]
+    fn an_unplaced_window_moves_from_the_panel_containing_its_center() {
+        let mut state = state();
+        free_at(&mut state, rect(650, 550, 200, 200));
+        let effects = state.handle(Event::Request(Request::Move(Direction::Up)));
+        assert_eq!(effects, [set(1, rect(600, 0, 600, 900))]);
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(1));
+    }
+
+    #[test]
+    fn a_free_window_at_the_grid_edge_stays_free_without_a_neighbor() {
+        let mut state = state();
+        free_at(&mut state, rect(650, 550, 200, 200));
+        assert!(
+            state
+                .handle(Event::Request(Request::Move(Direction::Right)))
+                .is_empty()
+        );
+        assert_eq!(state.windows[&WindowId(1)].panel, None);
+    }
+
+    #[test]
+    fn place_here_uses_the_latest_center_after_a_manual_move() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.handle(Event::WindowMoved {
+            window: WindowId(1),
+            frame: rect(650, 550, 200, 200),
+        });
+        assert_eq!(
+            state.handle(Event::Request("place --center".parse().unwrap())),
+            [set(1, rect(600, 450, 600, 450))]
+        );
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+    }
+
+    #[test]
+    fn placement_without_geometry_or_focus_does_nothing() {
+        let mut state = state();
+        let request = "place --center".parse::<Request>().unwrap();
+        assert!(state.handle(Event::Request(request.clone())).is_empty());
+        open(&mut state, 1);
+        assert!(state.handle(Event::Request(request)).is_empty());
+    }
+
+    #[test]
+    fn assigned_windows_keep_their_panel_as_the_movement_origin() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        // Panel 2 borrows panel 3, so its visible center is in the bottom half.
+        assert_eq!(
+            state.handle(Event::Request(Request::Move(Direction::Down))),
+            [set(1, rect(600, 450, 600, 450))]
+        );
+    }
+}
+
+#[test]
+fn an_initial_observed_frame_enables_center_placement_without_a_manual_move() {
+    let mut state = state();
+    open(&mut state, 1);
+    state.handle(Event::WindowFrameObserved {
+        window: WindowId(1),
+        frame: rect(650, 550, 200, 200),
+    });
+    assert_eq!(
+        state.handle(Event::Request(Request::PlaceAtCenter)),
+        [set(1, rect(600, 450, 600, 450))]
+    );
+    state.handle(Event::WindowFrameObserved {
+        window: WindowId(1),
+        frame: rect(600, 450, 600, 450),
+    });
+    assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+}

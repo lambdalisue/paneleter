@@ -18,6 +18,7 @@ nothing.
 
 | Command | What it does |
 | --- | --- |
+| `place --center` | Places the window in the panel at its center |
 | `place <panel>` | Sends the window to a panel, named by its number or alias |
 | `move <direction>` | Sends the window to the panel next to its own |
 | `move display <direction>` | Sends the window to the display next to its own |
@@ -43,6 +44,13 @@ panel leaves the focus unchanged.
 `move` and `focus` look only at the display the focused window is on, and
 stop at the edge of its grid; reaching another display is what `move
 display` and `focus display` are for.
+
+An unplaced window uses the panel containing its center as the starting
+panel for `move`. `place --center` places it directly in that panel.
+These commands use the panels before any borrowing by gravity. A center
+in a gap or outside all panels selects the nearest panel; a tie selects
+the first panel in layout order. If the window's frame cannot be read,
+neither command moves it.
 
 `move` sends the window to the nearest panel lying beside its panel in that
 direction — one that shares part of its span across the direction, such as a

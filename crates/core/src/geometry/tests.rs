@@ -453,3 +453,65 @@ mod gap_limits {
         assert!(found[1].1.x + found[1].1.w <= found[2].1.x, "{found:?}");
     }
 }
+
+mod panel_at_center {
+    use super::*;
+
+    const CONFIG: &str = r#"
+cols = 4
+rows = 2
+gap = 10
+[layouts]
+l = [
+  { x = 0, y = 0, w = 1, h = 2 },
+  { x = 1, y = 0, w = 2, h = 1 },
+  { x = 3, y = 0, w = 1, h = 2 },
+  { x = 1, y = 1, w = 2, h = 1 },
+]
+"#;
+
+    fn at(frame: Rect) -> Option<usize> {
+        let file = load(CONFIG);
+        file.layouts["l"].panel_at_center(file.grid, file.gap, SCREEN, frame)
+    }
+
+    #[test]
+    fn uses_the_center_rather_than_the_origin_or_the_nearest_panel_center() {
+        assert_eq!(at(rect(100, 50, 600, 100)), Some(1));
+        assert_eq!(at(rect(310, 10, 10, 10)), Some(1));
+        assert_eq!(at(rect(400, 600, 100, 100)), Some(3));
+    }
+
+    #[test]
+    fn gaps_and_offscreen_centers_choose_the_nearest_base_panel() {
+        assert_eq!(at(rect(-100, 0, 20, 20)), Some(0));
+        assert_eq!(at(rect(1500, 600, 100, 100)), Some(2));
+        assert_eq!(at(rect(590, 440, 20, 20)), Some(1));
+    }
+
+    #[test]
+    fn negative_screen_coordinates_work() {
+        let file = load(CONFIG);
+        assert_eq!(
+            file.layouts["l"].panel_at_center(
+                file.grid,
+                file.gap,
+                rect(-1200, -900, 1200, 900),
+                rect(-800, -300, 100, 100)
+            ),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn zero_or_negative_window_sizes_have_no_center_panel() {
+        assert_eq!(at(rect(0, 0, 0, 100)), None);
+        assert_eq!(at(rect(0, 0, 100, -1)), None);
+    }
+
+    #[test]
+    fn extreme_window_coordinates_do_not_overflow() {
+        assert_eq!(at(rect(i32::MAX, i32::MAX, i32::MAX, i32::MAX)), Some(2));
+        assert_eq!(at(rect(i32::MIN, i32::MIN, 1, 1)), Some(0));
+    }
+}

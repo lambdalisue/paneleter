@@ -39,6 +39,12 @@ pub enum Event {
         window: WindowId,
         space: SpaceId,
     },
+    /// The latest frame, including initial discovery and platform-adjusted
+    /// frames from our own effects; observing it does not release a panel.
+    WindowFrameObserved {
+        window: WindowId,
+        frame: Rect,
+    },
     WindowClosed {
         window: WindowId,
     },
@@ -71,6 +77,7 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
     Place(String),
+    PlaceAtCenter,
     LayoutUse(String),
     LayoutNext,
     FocusPanel(String),
@@ -119,6 +126,7 @@ struct Window {
     /// Focus changes the cascade order, so traversal keeps its own order
     /// to let repeated commands reach more than two windows.
     placed: u64,
+    frame: Option<Rect>,
 }
 
 /// Everything paneleter knows about the windows it manages. `handle` turns
@@ -191,8 +199,14 @@ impl State {
                         panel: None,
                         raised: 0,
                         placed: 0,
+                        frame: None,
                     },
                 );
+            }
+            Event::WindowFrameObserved { window, frame } => {
+                if let Some(known) = self.windows.get_mut(&window) {
+                    known.frame = Some(frame);
+                }
             }
             Event::WindowClosed { window } => {
                 if let Some(closed) = self.windows.remove(&window) {
@@ -215,12 +229,13 @@ impl State {
                 }
                 self.note_focus(window);
             }
-            Event::WindowMoved { window, .. } => {
-                if let Some(moved) = self.windows.get_mut(&window)
-                    && moved.panel.take().is_some()
-                {
-                    self.frames.remove(&window);
-                    dirty.insert(moved.space);
+            Event::WindowMoved { window, frame } => {
+                if let Some(moved) = self.windows.get_mut(&window) {
+                    moved.frame = Some(frame);
+                    if moved.panel.take().is_some() {
+                        self.frames.remove(&window);
+                        dirty.insert(moved.space);
+                    }
                 }
             }
             Event::WindowSpaceChanged { window, space } => {
@@ -256,6 +271,14 @@ impl State {
                     }
                 }
                 dirty.extend(self.spaces.keys().copied());
+            }
+            Event::Request(Request::PlaceAtCenter) => {
+                if let Some((window, space)) = self.focused_window()
+                    && let Some(panel) = self.panel_at_window_center(window, space)
+                {
+                    self.put(window, space, panel);
+                    dirty.insert(space);
+                }
             }
             Event::Request(Request::Place(reference)) => {
                 if let Some((window, space)) = self.focused_window()
@@ -311,7 +334,11 @@ impl State {
                 }
             }
             Event::Request(Request::Move(direction)) => {
-                if let Some((window, space, panel, layout)) = self.focused_in_panel()
+                if let Some((window, space)) = self.focused_window()
+                    && let Some(panel) = self.windows[&window]
+                        .panel
+                        .or_else(|| self.panel_at_window_center(window, space))
+                    && let Some((_, layout)) = self.layout_of_space(space)
                     && let Some(target) = layout.move_target(panel, direction)
                 {
                     self.put(window, space, target);
@@ -391,6 +418,12 @@ impl State {
             Some(kept) if entry.layouts.contains(&kept) => Some(kept),
             _ => entry.layouts.first().cloned(),
         }
+    }
+
+    fn panel_at_window_center(&self, window: WindowId, space: SpaceId) -> Option<usize> {
+        let frame = self.windows.get(&window)?.frame?;
+        let (screen, layout) = self.layout_of_space(space)?;
+        layout.panel_at_center(self.file.grid, self.file.gap, screen.frame, frame)
     }
 
     /// The focused window, its Space, and its panel in the layout in effect
