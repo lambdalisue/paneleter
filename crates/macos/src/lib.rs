@@ -4,6 +4,8 @@
 
 mod key_codes;
 mod own_frames;
+#[cfg(any(test, target_os = "macos"))]
+mod screen_frame;
 mod space_key;
 
 #[cfg(target_os = "macos")]

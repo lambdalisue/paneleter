@@ -2,6 +2,7 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 
 use crate::display_space;
+use crate::screen_frame::{AppKitFrame, work_area};
 use crate::spaces::shown_spaces;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
@@ -25,7 +26,7 @@ pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
     if error != CGError::Success {
         return Vec::new();
     }
-    let names: Vec<(CGDirectDisplayID, String)> = NSScreen::screens(mtm)
+    let screens: Vec<_> = NSScreen::screens(mtm)
         .iter()
         .filter_map(|screen| {
             let number = screen
@@ -36,6 +37,8 @@ pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
             Some((
                 number.unsignedIntValue(),
                 screen.localizedName().to_string(),
+                screen.frame(),
+                screen.visibleFrame(),
             ))
         })
         .collect();
@@ -44,19 +47,38 @@ pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
     ids.iter()
         .map(|&id| {
             let bounds = CGDisplayBounds(id);
+            let display = Rect {
+                x: bounds.origin.x.round() as i32,
+                y: bounds.origin.y.round() as i32,
+                w: bounds.size.width.round() as i32,
+                h: bounds.size.height.round() as i32,
+            };
+            let screen = screens.iter().find(|(number, _, _, _)| *number == id);
+            let frame = screen
+                .map(|(_, _, full, visible)| {
+                    work_area(
+                        display,
+                        AppKitFrame {
+                            x: full.origin.x,
+                            y: full.origin.y,
+                            w: full.size.width,
+                            h: full.size.height,
+                        },
+                        AppKitFrame {
+                            x: visible.origin.x,
+                            y: visible.origin.y,
+                            w: visible.size.width,
+                            h: visible.size.height,
+                        },
+                    )
+                })
+                .unwrap_or(display);
             DisplayInfo {
                 id: DisplayId(u64::from(id)),
-                name: names
-                    .iter()
-                    .find(|(number, _)| *number == id)
-                    .map(|(_, name)| name.clone())
+                name: screen
+                    .map(|(_, name, _, _)| name.clone())
                     .unwrap_or_default(),
-                frame: Rect {
-                    x: bounds.origin.x.round() as i32,
-                    y: bounds.origin.y.round() as i32,
-                    w: bounds.size.width.round() as i32,
-                    h: bounds.size.height.round() as i32,
-                },
+                frame,
                 space: display_space(shown.get(&id).copied(), id),
             }
         })
