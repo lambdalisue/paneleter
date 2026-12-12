@@ -1,0 +1,58 @@
+# Concept
+
+This document describes what paneleter is for and the ideas every design
+decision rests on. It is rewritten in place as the concept evolves; decisions
+built on it are recorded as ADRs.
+
+## What it is
+
+paneleter is a window manager that places windows into **panels**. The user
+divides each screen into a grid (for example 8 columns by 4 rows) and names
+rectangles of cells as panels. A command sends the focused window to a panel;
+paneleter moves and resizes it there.
+
+Two rules make a fixed set of panels feel fluid:
+
+- **Empty panels are borrowed by gravity.** An occupied panel grows in its
+  gravity direction (downward by default) over empty panels that span exactly
+  the same columns. With panels C above F, a window sent to C fills C and F
+  together; once a window is sent to F, the first window shrinks back to C.
+- **Windows in one panel stack.** They share the panel's frame, each offset a
+  little from the one behind it, so the user can see that more than one window
+  is there. Bringing a window to the front reorders the cascade.
+
+Gaps separate panels from each other and from the screen edge. Layouts live in
+a TOML file that is reloaded as soon as it is saved, and a file may hold
+several named layouts to switch between.
+
+## Who it is for
+
+People who want windows to land in a few predictable places, chosen by them,
+rather than being tiled automatically by a tree — but who still want the
+layout to adapt when some of those places are empty.
+
+## Principles
+
+- **The layout is computed, not remembered.** Where every window goes follows
+  from the panel definitions and which panels are occupied. That computation
+  is pure and platform-independent, and it is where the behaviour is tested.
+- **The platform layer is thin.** Each operating system contributes only what
+  it must: listing windows, reporting events, applying a frame, raising a
+  window. It never decides layout.
+- **paneleter moves windows of an existing window manager.** It does not
+  replace the system's window manager or compositor.
+- **The configuration file is the only source of truth.** Every way of
+  changing a layout ends in that file; there is no runtime state that the
+  file does not describe. An invalid file never disturbs the windows: the
+  last valid layout stays in effect.
+- **Predictable over clever.** Borrowing follows one direction per panel, so
+  two panels never compete for the same empty space.
+
+## What it does not do
+
+- Tile windows automatically in a tree (as i3, yabai or AeroSpace do).
+- Manage virtual desktops (macOS Spaces); it works on the current one.
+- Act as a Wayland compositor. On Linux it drives compositors that expose an
+  IPC for moving windows, and X11 window managers through EWMH.
+- Bind global hotkeys of its own at first. A CLI talks to the daemon, and the
+  user binds keys with the tool they already use.
