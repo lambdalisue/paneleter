@@ -51,7 +51,10 @@ layout to adapt when some of those places are empty.
 ## What it does not do
 
 - Tile windows automatically in a tree (as i3, yabai or AeroSpace do).
-- Manage virtual desktops (macOS Spaces); it works on the current one.
+- Replace the system's own window management. On macOS it leaves Spaces,
+  Mission Control and native full screen to the system, needs no change to
+  System Integrity Protection, and does not fight the user: a window moved by
+  hand is released from its panel rather than snapped back.
 - Act as a Wayland compositor. On Linux it drives compositors that expose an
   IPC for moving windows, and X11 window managers through EWMH.
 - Bind global hotkeys of its own at first. A CLI talks to the daemon, and the
