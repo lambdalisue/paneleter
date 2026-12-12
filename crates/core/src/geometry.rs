@@ -135,14 +135,14 @@ impl Axis {
 impl Layout {
     /// The panel a window in panel `from` moves to: the nearest panel lying
     /// beside it in `direction`, empty or not.
-    pub fn move_target(&self, grid: Grid, from: usize, direction: Direction) -> Option<usize> {
-        let cells: BTreeMap<usize, Cells> = self
+    pub fn move_target(&self, from: usize, direction: Direction) -> Option<usize> {
+        let bounds: BTreeMap<usize, Bounds> = self
             .panels
             .iter()
             .enumerate()
-            .map(|(i, panel)| (i, Cells::of(panel)))
+            .map(|(i, panel)| (i, Cells::of(panel).into()))
             .collect();
-        nearest(&cells, from, direction, grid, false)
+        nearest(&bounds, from, direction, false)
     }
 
     /// The occupied panel focus moves to from panel `from`, judging each
@@ -159,61 +159,93 @@ impl Layout {
         cells
             .entry(from)
             .or_insert_with(|| Cells::of(&self.panels[from]));
-        nearest(&cells, from, direction, grid, true)
+        let bounds: BTreeMap<usize, Bounds> =
+            cells.into_iter().map(|(i, c)| (i, c.into())).collect();
+        nearest(&bounds, from, direction, true)
     }
 }
 
-/// The candidate in `cells` nearest to `from` in `direction`. Panels beside
-/// `from` win, by the gap between them, then how far their centres lie
-/// apart, then how much span they share, then the upper or left one. When
-/// none is beside and `fallback` is set, the candidate whose centre is
+/// A rectangle in any unit, for finding neighbours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Bounds {
+    pub(crate) x: i64,
+    pub(crate) y: i64,
+    pub(crate) w: i64,
+    pub(crate) h: i64,
+}
+
+impl From<Cells> for Bounds {
+    fn from(cells: Cells) -> Self {
+        Bounds {
+            x: cells.x.into(),
+            y: cells.y.into(),
+            w: cells.w.into(),
+            h: cells.h.into(),
+        }
+    }
+}
+
+impl From<Rect> for Bounds {
+    fn from(rect: Rect) -> Self {
+        Bounds {
+            x: rect.x.into(),
+            y: rect.y.into(),
+            w: rect.w.into(),
+            h: rect.h.into(),
+        }
+    }
+}
+
+/// The candidate in `items` nearest to `from` in `direction`. Candidates
+/// beside `from` win, by the gap between them, then how far their centres
+/// lie apart, then how much span they share, then the upper or left one.
+/// When none is beside and `fallback` is set, the candidate whose centre is
 /// nearest wins.
-fn nearest(
-    cells: &BTreeMap<usize, Cells>,
-    from: usize,
+pub(crate) fn nearest<K: Ord + Copy>(
+    items: &BTreeMap<K, Bounds>,
+    from: K,
     direction: Direction,
-    grid: Grid,
     fallback: bool,
-) -> Option<usize> {
-    let origin = cells[&from].toward(direction, grid);
-    let ahead: Vec<(usize, Toward)> = cells
+) -> Option<K> {
+    let origin = items.get(&from)?.toward(direction);
+    let ahead: Vec<(K, Toward)> = items
         .iter()
-        .filter(|&(&i, _)| i != from)
-        .map(|(&i, c)| (i, c.toward(direction, grid)))
+        .filter(|&(&k, _)| k != from)
+        .map(|(&k, b)| (k, b.toward(direction)))
         .filter(|(_, t)| t.lies_ahead_of(&origin))
         .collect();
     let beside = ahead
         .iter()
         .filter(|(_, t)| t.shared_span(&origin) > 0)
-        .min_by_key(|(i, t)| {
+        .min_by_key(|(k, t)| {
             (
                 (t.along_start - origin.along_end).max(0),
                 (t.along_centre() - origin.along_centre()).abs(),
                 -t.shared_span(&origin),
                 t.across_start,
-                *i,
+                *k,
             )
         });
-    if let Some((i, _)) = beside {
-        return Some(*i);
+    if let Some((k, _)) = beside {
+        return Some(*k);
     }
     if !fallback {
         return None;
     }
     ahead
         .iter()
-        .min_by_key(|(i, t)| {
+        .min_by_key(|(k, t)| {
             let along = t.along_centre() - origin.along_centre();
             let across = t.across_centre() - origin.across_centre();
-            (along * along + across * across, *i)
+            (along * along + across * across, *k)
         })
-        .map(|(i, _)| *i)
+        .map(|(k, _)| *k)
 }
 
-/// Cells turned so that `direction` points along increasing `along`.
+/// Bounds turned so that `direction` points along increasing `along`.
 /// Only `along` is ever flipped, never `across`, so a smaller
-/// `across_start` is always the upper or left panel. Coordinates are
-/// doubled so that centres stay whole numbers.
+/// `across_start` is always the upper or left one. Coordinates are doubled
+/// so that centres stay whole numbers.
 #[derive(Debug, Clone, Copy)]
 struct Toward {
     along_start: i64,
@@ -250,20 +282,14 @@ impl Toward {
     }
 }
 
-impl Cells {
-    fn toward(self, direction: Direction, grid: Grid) -> Toward {
-        let (x, y, w, h) = (
-            2 * i64::from(self.x),
-            2 * i64::from(self.y),
-            2 * i64::from(self.w),
-            2 * i64::from(self.h),
-        );
-        let (cols, rows) = (2 * i64::from(grid.cols), 2 * i64::from(grid.rows));
+impl Bounds {
+    fn toward(self, direction: Direction) -> Toward {
+        let (x, y, w, h) = (2 * self.x, 2 * self.y, 2 * self.w, 2 * self.h);
         let (along_start, along_len, across_start, across_len) = match direction {
             Direction::Right => (x, w, y, h),
-            Direction::Left => (cols - x - w, w, y, h),
+            Direction::Left => (-(x + w), w, y, h),
             Direction::Down => (y, h, x, w),
-            Direction::Up => (rows - y - h, h, x, w),
+            Direction::Up => (-(y + h), h, x, w),
         };
         Toward {
             along_start,
@@ -273,6 +299,7 @@ impl Cells {
         }
     }
 }
+
 impl Stack {
     /// The frames of `count` windows sharing `area`, from the back window to
     /// the front one.

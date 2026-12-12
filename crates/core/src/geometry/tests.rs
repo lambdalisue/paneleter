@@ -270,7 +270,7 @@ mod direction {
     fn move_from(src: &str, number: usize, direction: Direction) -> Option<usize> {
         let config = load(src);
         config.layouts["l"]
-            .move_target(config.grid, number - 1, direction)
+            .move_target(number - 1, direction)
             .map(|index| index + 1)
     }
 
