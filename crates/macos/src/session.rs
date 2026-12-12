@@ -1,0 +1,292 @@
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::ptr::NonNull;
+use std::rc::{Rc, Weak};
+
+use block2::RcBlock;
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_app_kit::{
+    NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace, NSWorkspaceApplicationKey,
+    NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidLaunchApplicationNotification,
+    NSWorkspaceDidTerminateApplicationNotification,
+};
+use objc2_foundation::{NSNotification, NSNotificationName, NSObjectProtocol};
+use paneleter_core::{
+    DisplayInfo, Effect, Event, LayoutFile, Rect, Request, SpaceId, State, WindowId,
+};
+
+use crate::{
+    Change, Observer, OwnFrames, Window, activate, application_windows, applications, displays,
+    focused_window, frontmost_application,
+};
+
+/// The core's state wired to the desktop: window changes become events,
+/// and the effects the core returns are carried out on the windows.
+pub struct Session {
+    state: State,
+    displays: Vec<DisplayInfo>,
+    windows: Vec<Known>,
+    next_id: u64,
+    own: OwnFrames<WindowId>,
+    observers: BTreeMap<i32, Observer>,
+    this: Weak<RefCell<Session>>,
+    tokens: Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
+}
+
+struct Known {
+    id: WindowId,
+    window: Window,
+    space: SpaceId,
+}
+
+impl Session {
+    /// Starts managing the desktop with `file`. Windows already open are
+    /// left where they are until a command places them.
+    pub fn start(file: LayoutFile, mtm: MainThreadMarker) -> Rc<RefCell<Session>> {
+        let session = Rc::new_cyclic(|this| {
+            RefCell::new(Session {
+                state: State::new(file),
+                displays: displays(mtm),
+                windows: Vec::new(),
+                next_id: 1,
+                own: OwnFrames::default(),
+                observers: BTreeMap::new(),
+                this: this.clone(),
+                tokens: Vec::new(),
+            })
+        });
+        {
+            let mut this = session.borrow_mut();
+            let displays = this.displays.clone();
+            this.handle(Event::DisplaysChanged(displays));
+            for app in applications() {
+                this.adopt(app.pid);
+            }
+            if let Some(pid) = frontmost_application() {
+                this.activated(pid);
+            }
+            this.tokens = workspace_observers(&session);
+        }
+        session
+    }
+
+    /// Carries out a command, as the CLI or a hotkey asks.
+    pub fn request(&mut self, request: Request) {
+        self.handle(Event::Request(request));
+    }
+
+    fn handle(&mut self, event: Event) {
+        for effect in self.state.handle(event) {
+            self.apply(effect);
+        }
+    }
+
+    fn apply(&mut self, effect: Effect) {
+        match effect {
+            Effect::SetFrame { window, frame } => {
+                let Some(known) = self.windows.iter().find(|k| k.id == window) else {
+                    return;
+                };
+                match known.window.set_frame(frame) {
+                    Some(applied) => self.own.record(window, applied),
+                    None => tracing::debug!(?window, ?frame, "the window refused a frame"),
+                }
+            }
+            Effect::Focus { window } => {
+                if let Some(known) = self.windows.iter().find(|k| k.id == window) {
+                    known.window.raise();
+                    activate(known.window.pid());
+                }
+            }
+        }
+    }
+
+    /// Observes the application running as `pid` and takes in its windows.
+    fn adopt(&mut self, pid: i32) {
+        if self.observers.contains_key(&pid) {
+            return;
+        }
+        let this = self.this.clone();
+        let observer = Observer::new(pid, move |change, window| {
+            // Only a notification delivered while the session is carrying out
+            // an effect finds it borrowed; it is dropped rather than handled
+            // reentrantly.
+            if let Some(session) = this.upgrade()
+                && let Ok(mut session) = session.try_borrow_mut()
+            {
+                session.changed(change, window);
+            }
+        });
+        let Some(observer) = observer else {
+            tracing::debug!(pid, "the application cannot be observed");
+            return;
+        };
+        self.observers.insert(pid, observer);
+        for window in application_windows(pid) {
+            self.open(window);
+        }
+    }
+
+    fn changed(&mut self, change: Change, window: Window) {
+        match change {
+            Change::Created => self.open(window),
+            Change::Destroyed => {
+                if let Some(id) = self.id_of(&window) {
+                    self.close(id);
+                }
+            }
+            Change::Moved | Change::Resized => self.moved(&window),
+            Change::Focused => self.focused(window),
+        }
+    }
+
+    fn open(&mut self, window: Window) {
+        if self.id_of(&window).is_some() || !window.is_standard() {
+            return;
+        }
+        if let Some(observer) = self.observers.get(&window.pid())
+            && let Err(code) = observer.watch(&window)
+        {
+            tracing::debug!(code, "a window cannot be watched for closing");
+        }
+        let id = WindowId(self.next_id);
+        self.next_id += 1;
+        let space = self.space_at(window.frame());
+        self.windows.push(Known { id, window, space });
+        self.handle(Event::WindowOpened { window: id, space });
+    }
+
+    fn close(&mut self, id: WindowId) {
+        self.windows.retain(|known| known.id != id);
+        self.own.forget(&id);
+        self.handle(Event::WindowClosed { window: id });
+    }
+
+    fn moved(&mut self, window: &Window) {
+        let Some(index) = self.windows.iter().position(|k| k.window == *window) else {
+            return;
+        };
+        let Some(frame) = window.frame() else {
+            return;
+        };
+        let id = self.windows[index].id;
+        if self.own.is_own(&id, frame) {
+            return;
+        }
+        let space = self.space_at(Some(frame));
+        if space != self.windows[index].space {
+            self.windows[index].space = space;
+            self.handle(Event::WindowSpaceChanged { window: id, space });
+        }
+        self.handle(Event::WindowMoved { window: id, frame });
+    }
+
+    fn focused(&mut self, window: Window) {
+        self.open(window.clone());
+        if let Some(id) = self.id_of(&window) {
+            self.handle(Event::WindowFocused { window: id });
+        }
+    }
+
+    fn launched(&mut self, pid: i32) {
+        self.adopt(pid);
+    }
+
+    fn terminated(&mut self, pid: i32) {
+        self.observers.remove(&pid);
+        let gone: Vec<WindowId> = self
+            .windows
+            .iter()
+            .filter(|known| known.window.pid() == pid)
+            .map(|known| known.id)
+            .collect();
+        for id in gone {
+            self.close(id);
+        }
+    }
+
+    fn activated(&mut self, pid: i32) {
+        self.adopt(pid);
+        match focused_window(pid) {
+            Ok(window) => self.focused(window),
+            Err(error) => tracing::debug!(pid, %error, "no focused window"),
+        }
+    }
+
+    fn id_of(&self, window: &Window) -> Option<WindowId> {
+        self.windows
+            .iter()
+            .find(|known| known.window == *window)
+            .map(|known| known.id)
+    }
+
+    /// The Space of the display holding the centre of `frame`, or of the
+    /// first display when it lies on none. Each display counts as showing
+    /// one Space, as `displays` reports them.
+    fn space_at(&self, frame: Option<Rect>) -> SpaceId {
+        let on = |display: &&DisplayInfo| {
+            frame.is_some_and(|frame| {
+                let (x, y) = (frame.x + frame.w / 2, frame.y + frame.h / 2);
+                let d = display.frame;
+                d.x <= x && x < d.x + d.w && d.y <= y && y < d.y + d.h
+            })
+        };
+        self.displays
+            .iter()
+            .find(on)
+            .or(self.displays.first())
+            .map_or(SpaceId(0), |display| display.space)
+    }
+}
+
+/// Subscribes the session to applications launching, quitting and coming to
+/// the front. The returned tokens keep the subscriptions alive.
+fn workspace_observers(
+    session: &Rc<RefCell<Session>>,
+) -> Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>> {
+    let center = NSWorkspace::sharedWorkspace().notificationCenter();
+    let subscribe = |name: &NSNotificationName, on: fn(&mut Session, i32)| {
+        let this = Rc::downgrade(session);
+        let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
+            let notification = unsafe { notification.as_ref() };
+            let Some(app) = application_of(notification) else {
+                return;
+            };
+            if app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+                return;
+            }
+            if let Some(session) = this.upgrade()
+                && let Ok(mut session) = session.try_borrow_mut()
+            {
+                on(&mut session, app.processIdentifier());
+            }
+        });
+        unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) }
+    };
+    unsafe {
+        vec![
+            subscribe(
+                NSWorkspaceDidLaunchApplicationNotification,
+                Session::launched,
+            ),
+            subscribe(
+                NSWorkspaceDidTerminateApplicationNotification,
+                Session::terminated,
+            ),
+            subscribe(
+                NSWorkspaceDidActivateApplicationNotification,
+                Session::activated,
+            ),
+        ]
+    }
+}
+
+fn application_of(notification: &NSNotification) -> Option<Retained<NSRunningApplication>> {
+    notification
+        .userInfo()?
+        .objectForKey(unsafe { NSWorkspaceApplicationKey })?
+        .downcast::<NSRunningApplication>()
+        .ok()
+}
