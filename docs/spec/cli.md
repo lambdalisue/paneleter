@@ -1,0 +1,67 @@
+# Command line
+
+`paneleter` is both the daemon that manages windows and the command that
+talks to it. Every command below acts on the running daemon, and the same
+words, without `paneleter`, are what a binding in the hotkey file runs.
+
+## Running the daemon
+
+`paneleter daemon` starts the daemon; it reads the layout file and the
+hotkey file and keeps watching them. Any other command reports an error and
+exits with a non-zero status when no daemon is running.
+
+## Acting on the focused window
+
+The commands act on the window that has the focus and on the display it is
+on. When no managed window has the focus, a command that needs one does
+nothing.
+
+| Command | What it does |
+| --- | --- |
+| `place <panel>` | Sends the window to a panel, named by its number or alias |
+| `move <direction>` | Sends the window to the panel next to its own |
+| `move display <direction>` | Sends the window to the display next to its own |
+| `focus <direction>` | Focuses the window in the panel next to the focused one |
+| `focus display <direction>` | Focuses a window on the display next to the focused one |
+| `layout use <name>` | Puts one of the display's layouts in effect |
+
+A direction is `left`, `right`, `up` or `down`.
+
+A command that names a panel or layout the display does not have does
+nothing. `layout use` accepts only a layout listed for that display, and
+changes only which layout is in effect: the layout file is never written.
+
+## Moving between panels
+
+`move` and `focus` look only at the display the focused window is on, and
+stop at the edge of its grid; reaching another display is what `move
+display` and `focus display` are for.
+
+`move` sends the window to the nearest panel lying beside its panel in that
+direction — one that shares part of its span across the direction, such as a
+panel to the right that overlaps it in rows. Empty panels count, including
+one the window's panel has borrowed. When no panel lies beside it, the
+window stays.
+
+`focus` goes to the nearest window shown in that direction, judging each
+occupied panel by the area it covers on screen, borrowed panels included.
+Panels lying beside the focused one come first; when there are none, the
+nearest panel anywhere in that direction is taken. Empty panels are skipped.
+Within a panel, the window in front is focused.
+
+A panel that overlaps the starting one lies in a direction when its centre
+does; for example, it lies to the right when its centre is right of the
+starting panel's centre.
+
+## Moving between displays
+
+`move display` sends the window to the display next to its own in that
+direction, into the panel on the side it enters from — for `left`, a panel
+on the right edge of that display's grid — choosing the one nearest to where
+the window was.
+
+`focus display` focuses the window that last had the focus on the display
+next to the focused one in that direction.
+
+A display that paneleter leaves alone, because no entry of the layout file
+applies to it, is not a destination.
