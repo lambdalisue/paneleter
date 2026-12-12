@@ -1,6 +1,6 @@
 use super::*;
 
-fn parse(src: &str) -> Result<Config, Error> {
+fn parse(src: &str) -> Result<LayoutFile, Error> {
     src.parse()
 }
 
@@ -148,7 +148,7 @@ mod loading {
 mod defaults {
     use super::*;
 
-    fn minimal() -> Config {
+    fn minimal() -> LayoutFile {
         parse(&file("", ONE)).unwrap()
     }
 
@@ -191,7 +191,7 @@ mod settings {
     const TWO: &str =
         "{ x = 0, y = 0, w = 1, h = 1 },\n{ x = 1, y = 0, w = 1, h = 1, gravity = \"left\" }";
 
-    fn with(setting: &str) -> Result<Config, Error> {
+    fn with(setting: &str) -> Result<LayoutFile, Error> {
         parse(&file(&format!("cols = 2\nrows = 1\n{setting}"), TWO))
     }
 

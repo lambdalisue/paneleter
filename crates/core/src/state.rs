@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geometry::{Bounds, nearest};
-use crate::{Config, Direction, Layout, Rect};
+use crate::{Direction, Layout, LayoutFile, Rect};
 
 /// A window, as the platform identifies it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -58,7 +58,7 @@ pub enum Event {
         window: WindowId,
         space: SpaceId,
     },
-    ConfigChanged(Config),
+    LayoutFileChanged(LayoutFile),
     Request(Request),
 }
 
@@ -106,7 +106,7 @@ struct Window {
 /// Everything paneleter knows about the windows it manages. `handle` turns
 /// each event into the effects the platform must carry out.
 pub struct State {
-    config: Config,
+    file: LayoutFile,
     screens: BTreeMap<DisplayId, Screen>,
     /// The display each known Space belongs to.
     spaces: BTreeMap<SpaceId, DisplayId>,
@@ -121,9 +121,9 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(config: Config) -> Self {
+    pub fn new(file: LayoutFile) -> Self {
         State {
-            config,
+            file,
             screens: BTreeMap::new(),
             spaces: BTreeMap::new(),
             windows: BTreeMap::new(),
@@ -208,8 +208,8 @@ impl State {
                     moved.space = space;
                 }
             }
-            Event::ConfigChanged(config) => {
-                self.config = config;
+            Event::LayoutFileChanged(file) => {
+                self.file = file;
                 let screens: Vec<(DisplayId, String, Option<String>)> = self
                     .screens
                     .iter()
@@ -248,7 +248,7 @@ impl State {
                     let stacks = self.stacks(space, layout);
                     let occupied = stacks.keys().copied().collect();
                     focus = layout
-                        .focus_target(self.config.grid, &occupied, panel, direction)
+                        .focus_target(self.file.grid, &occupied, panel, direction)
                         .and_then(|target| stacks[&target].last().map(|(_, w)| *w));
                 }
             }
@@ -257,11 +257,8 @@ impl State {
                     && let Some(target) = self.display_toward(space, direction)
                     && let Some(screen) = self.screens.get(&target)
                     && let Some((_, target_layout)) = self.layout_of_space(screen.space)
-                    && let Some(entry) = target_layout.entry_panel(
-                        &layout.panels[panel],
-                        direction,
-                        self.config.grid,
-                    )
+                    && let Some(entry) =
+                        target_layout.entry_panel(&layout.panels[panel], direction, self.file.grid)
                 {
                     let target_space = screen.space;
                     self.put(window, target_space, entry);
@@ -283,7 +280,7 @@ impl State {
                 if let Some((_, space)) = self.focused_window()
                     && let Some(&display) = self.spaces.get(&space)
                     && let Some(screen) = self.screens.get(&display)
-                    && let Some(entry) = self.config.display(&screen.name)
+                    && let Some(entry) = self.file.display(&screen.name)
                     && entry.layouts.contains(&name)
                 {
                     self.screens
@@ -314,7 +311,7 @@ impl State {
     /// `kept` names while it is still listed for it, the first listed
     /// otherwise.
     fn layout_for(&self, name: &str, kept: Option<String>) -> Option<String> {
-        let entry = self.config.display(name)?;
+        let entry = self.file.display(name)?;
         match kept {
             Some(kept) if entry.layouts.contains(&kept) => Some(kept),
             _ => entry.layouts.first().cloned(),
@@ -376,7 +373,7 @@ impl State {
 
     fn layout_of_space(&self, space: SpaceId) -> Option<(&Screen, &Layout)> {
         let screen = self.screens.get(self.spaces.get(&space)?)?;
-        let layout = self.config.layouts.get(screen.layout.as_ref()?)?;
+        let layout = self.file.layouts.get(screen.layout.as_ref()?)?;
         Some((screen, layout))
     }
 
@@ -387,10 +384,10 @@ impl State {
         };
         let stacks = self.stacks(space, layout);
         let occupied: BTreeSet<usize> = stacks.keys().copied().collect();
-        let areas = layout.areas(self.config.grid, self.config.gap, screen.frame, &occupied);
+        let areas = layout.areas(self.file.grid, self.file.gap, screen.frame, &occupied);
         let mut changed = Vec::new();
         for (panel, stack) in stacks {
-            let frames = self.config.stack.cascade(areas[&panel], stack.len());
+            let frames = self.file.stack.cascade(areas[&panel], stack.len());
             for ((_, window), frame) in stack.into_iter().zip(frames) {
                 if self.frames.get(&window) != Some(&frame) {
                     self.frames.insert(window, frame);

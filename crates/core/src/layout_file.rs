@@ -3,9 +3,11 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 
+use crate::error::{Error, invalid};
+
 /// A loaded and validated layout file.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Config {
+pub struct LayoutFile {
     pub grid: Grid,
     pub gravity: Gravity,
     pub gap: Gap,
@@ -76,22 +78,7 @@ pub struct Panel {
     pub gravity: Gravity,
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    #[error(transparent)]
-    Toml(#[from] toml::de::Error),
-    #[error("`{key}` {problem}")]
-    Invalid { key: String, problem: String },
-}
-
-fn invalid(key: impl Into<String>, problem: impl Into<String>) -> Error {
-    Error::Invalid {
-        key: key.into(),
-        problem: problem.into(),
-    }
-}
-
-impl Config {
+impl LayoutFile {
     /// The entry that applies to the display the system calls `name`, or
     /// `None` when paneleter leaves that display alone.
     pub fn display(&self, name: impl AsRef<str>) -> Option<&Display> {
@@ -214,7 +201,7 @@ impl Oriented {
     }
 }
 
-impl FromStr for Config {
+impl FromStr for LayoutFile {
     type Err = Error;
 
     fn from_str(src: &str) -> Result<Self, Self::Err> {
@@ -261,7 +248,7 @@ impl FromStr for Config {
             Some(displays) => validate_displays(displays, &layouts)?,
             None => default_displays(&layouts)?,
         };
-        Ok(Config {
+        Ok(LayoutFile {
             grid,
             gravity: raw.gravity,
             gap,

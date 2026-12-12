@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::Config;
+use crate::LayoutFile;
 
 const SCREEN: Rect = Rect {
     x: 0,
@@ -10,7 +10,7 @@ const SCREEN: Rect = Rect {
     h: 900,
 };
 
-fn load(src: &str) -> Config {
+fn load(src: &str) -> LayoutFile {
     src.parse().expect("the file should load")
 }
 

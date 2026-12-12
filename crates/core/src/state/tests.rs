@@ -284,7 +284,7 @@ mod layouts {
         placed(&mut state, 1, "1");
         layout_use(&mut state, "one");
         let config = CONFIG.replace("gap", "").parse().unwrap();
-        assert_eq!(state.handle(Event::ConfigChanged(config)), []);
+        assert_eq!(state.handle(Event::LayoutFileChanged(config)), []);
     }
 
     #[test]
@@ -297,7 +297,7 @@ mod layouts {
             .parse()
             .unwrap();
         assert_eq!(
-            state.handle(Event::ConfigChanged(config)),
+            state.handle(Event::LayoutFileChanged(config)),
             [set(1, rect(0, 0, 600, 900))]
         );
     }
@@ -311,7 +311,7 @@ mod layouts {
             .parse()
             .unwrap();
         assert_eq!(
-            state.handle(Event::ConfigChanged(config)),
+            state.handle(Event::LayoutFileChanged(config)),
             [set(1, rect(10, 10, 585, 880))]
         );
     }
