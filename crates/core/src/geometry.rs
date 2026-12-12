@@ -332,9 +332,16 @@ impl Stack {
     /// The frames of `count` windows sharing `area`, from the back window to
     /// the front one.
     pub fn cascade(self, area: Rect, count: usize) -> Vec<Rect> {
-        let offset = self.offset as i32;
         let positions = count.min(self.depth as usize) as i32;
-        let shrink = offset * (positions - 1).max(0);
+        let steps = (positions - 1).max(0);
+        // The cascade may shrink a window by at most half of the area's
+        // shorter side, so an offset too large for a small panel still leaves
+        // every window a usable size instead of a zero or negative one.
+        let limit = (area.w.min(area.h).max(0) / 2)
+            .checked_div(steps)
+            .unwrap_or(0);
+        let offset = (self.offset as i32).min(limit);
+        let shrink = offset * steps;
         (0..count)
             .map(|i| {
                 let shift = offset * (i as i32).min(positions - 1);

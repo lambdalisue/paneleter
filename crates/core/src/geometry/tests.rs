@@ -384,3 +384,26 @@ mod direction {
         }
     }
 }
+
+mod cascade_limits {
+    use super::*;
+
+    #[test]
+    fn an_offset_too_large_for_the_area_is_reduced_so_every_window_keeps_a_size() {
+        let area = rect(0, 0, 600, 400);
+        let frames = Stack {
+            offset: 300,
+            depth: 4,
+        }
+        .cascade(area, 3);
+        for frame in &frames {
+            assert!(frame.w > 0 && frame.h > 0, "{frames:?}");
+            assert!(frame.x + frame.w <= area.x + area.w, "{frames:?}");
+            assert!(frame.y + frame.h <= area.y + area.h, "{frames:?}");
+        }
+        assert!(
+            frames[0].x < frames[1].x && frames[1].x < frames[2].x,
+            "{frames:?}"
+        );
+    }
+}

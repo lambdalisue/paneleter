@@ -45,8 +45,11 @@ pub enum Event {
     WindowFocused {
         window: WindowId,
     },
-    /// The window's frame changed, whoever changed it. The platform reports
-    /// a move and a resize that happen together as one event.
+    /// Someone other than paneleter changed the window's frame. The platform
+    /// drops the notifications its own `SetFrame` causes, because only it
+    /// knows which ones they are: the system may adjust a requested frame
+    /// or merge several changes into one notification. It reports a move
+    /// and a resize that happen together as one event.
     WindowMoved {
         window: WindowId,
         frame: Rect,
@@ -114,10 +117,6 @@ pub struct State {
     /// The frame last requested for each window, so an unchanged frame is
     /// not sent again.
     frames: BTreeMap<WindowId, Rect>,
-    /// Windows whose next reported move is the result of a requested frame.
-    /// The system may adjust a requested frame, for example to a minimum
-    /// size, so the reported frame is not compared with the requested one.
-    pending: BTreeSet<WindowId>,
     clock: u64,
 }
 
@@ -131,7 +130,6 @@ impl State {
             focused: None,
             last_focused: BTreeMap::new(),
             frames: BTreeMap::new(),
-            pending: BTreeSet::new(),
             clock: 0,
         }
     }
@@ -180,7 +178,6 @@ impl State {
                     dirty.insert(closed.space);
                 }
                 self.frames.remove(&window);
-                self.pending.remove(&window);
                 if self.focused == Some(window) {
                     self.focused = None;
                 }
@@ -197,8 +194,7 @@ impl State {
                 }
             }
             Event::WindowMoved { window, .. } => {
-                if !self.pending.remove(&window)
-                    && let Some(moved) = self.windows.get_mut(&window)
+                if let Some(moved) = self.windows.get_mut(&window)
                     && moved.panel.take().is_some()
                 {
                     self.frames.remove(&window);
@@ -398,7 +394,6 @@ impl State {
             for ((_, window), frame) in stack.into_iter().zip(frames) {
                 if self.frames.get(&window) != Some(&frame) {
                     self.frames.insert(window, frame);
-                    self.pending.insert(window);
                     changed.push((window, frame));
                 }
             }

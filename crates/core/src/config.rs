@@ -144,19 +144,21 @@ impl Layout {
                 .filter_map(|(i, panel)| Some((i, Oriented::new(panel, gravity, grid)?)))
                 .filter(|(_, o)| o.along_start == reached && o.crosses(&origin))
                 .collect();
+            step.sort_by_key(|(_, o)| o.across_start);
             let Some(&(_, first)) = step.first() else {
                 break;
             };
+            // Each panel must start where the previous one ends, so the step
+            // tiles the span with neither a hole nor an overlap.
+            let mut covered = origin.across_start;
             let lines_up = step.iter().all(|(_, o)| {
-                o.across_start >= origin.across_start
-                    && o.across_end() <= origin.across_end()
-                    && o.along_len == first.along_len
-            }) && step.iter().map(|(_, o)| o.across_len).sum::<u64>()
-                == origin.across_len;
+                let next = o.across_start == covered && o.along_len == first.along_len;
+                covered = o.across_end();
+                next
+            }) && covered == origin.across_end();
             if !lines_up {
                 break;
             }
-            step.sort_by_key(|(_, o)| o.across_start);
             steps.push(step.into_iter().map(|(i, _)| i).collect());
             reached += first.along_len;
         }

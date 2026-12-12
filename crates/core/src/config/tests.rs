@@ -653,3 +653,17 @@ mod rivals {
         assert!(parse(SPEC_EXAMPLE).is_ok());
     }
 }
+
+mod span_cover {
+    use super::*;
+
+    #[test]
+    fn overlapping_panels_that_together_match_the_span_width_do_not_cover_it() {
+        let panels = "
+            { x = 0, y = 0, w = 2, h = 1 },
+            { x = 0, y = 1, w = 1, h = 1 },
+            { x = 0, y = 1, w = 1, h = 1 },
+        ";
+        assert!(steps(2, 2, panels, 1).is_empty());
+    }
+}

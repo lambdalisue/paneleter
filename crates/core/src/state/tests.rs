@@ -206,34 +206,10 @@ mod moved_by_hand {
     }
 
     #[test]
-    fn the_move_paneleter_asked_for_keeps_the_window_in_its_panel() {
-        let mut state = state();
-        placed(&mut state, 1, "2");
-        assert_eq!(moved(&mut state, 1, rect(600, 0, 600, 900)), []);
-        open(&mut state, 2);
-        assert_eq!(
-            place(&mut state, "3"),
-            [
-                set(1, rect(600, 0, 600, 450)),
-                set(2, rect(600, 450, 600, 450))
-            ]
-        );
-    }
-
-    #[test]
-    fn a_frame_the_system_adjusted_still_counts_as_paneleters_own() {
-        let mut state = state();
-        placed(&mut state, 1, "2");
-        assert_eq!(moved(&mut state, 1, rect(600, 0, 640, 900)), []);
-        assert_eq!(place(&mut state, "2"), []);
-    }
-
-    #[test]
     fn a_window_moved_by_hand_is_released_and_the_others_regrow() {
         let mut state = state();
         placed(&mut state, 1, "2");
         placed(&mut state, 2, "3");
-        moved(&mut state, 2, rect(600, 450, 600, 450));
         assert_eq!(
             moved(&mut state, 2, rect(100, 100, 500, 400)),
             [set(1, rect(600, 0, 600, 900))]
@@ -241,10 +217,17 @@ mod moved_by_hand {
     }
 
     #[test]
+    fn every_reported_move_counts_as_the_users_even_right_after_a_request() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        moved(&mut state, 1, rect(600, 0, 600, 900));
+        assert_eq!(place(&mut state, "2"), [set(1, rect(600, 0, 600, 900))]);
+    }
+
+    #[test]
     fn a_released_window_can_be_placed_again() {
         let mut state = state();
         placed(&mut state, 1, "1");
-        moved(&mut state, 1, rect(0, 0, 600, 900));
         moved(&mut state, 1, rect(100, 100, 500, 400));
         assert_eq!(place(&mut state, "1"), [set(1, rect(0, 0, 600, 900))]);
     }
