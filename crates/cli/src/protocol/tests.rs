@@ -82,3 +82,24 @@ fn without_a_daemon_sending_fails() {
     let error = send(&scratch.socket(), "focus left").expect_err("no daemon");
     assert!(error.starts_with("no daemon is running"), "{error}");
 }
+
+#[test]
+fn a_command_longer_than_any_command_is_refused_without_waiting_for_its_end() {
+    let (client, daemon) = UnixStream::pair().expect("a socket pair");
+    let mut seen = Vec::new();
+    {
+        use std::io::Write;
+        (&client).write_all(&[b'x'; 2 * LONGEST]).expect("write");
+    }
+    serve(daemon, |r| seen.push(r));
+    let mut reply = String::new();
+    use std::io::BufRead;
+    std::io::BufReader::new(&client)
+        .read_line(&mut reply)
+        .expect("a reply");
+    assert_eq!(
+        reply.trim(),
+        format!("error: a command is at most {LONGEST} bytes")
+    );
+    assert!(seen.is_empty());
+}

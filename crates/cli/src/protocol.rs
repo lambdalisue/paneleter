@@ -1,10 +1,10 @@
 //! One command per connection: the client writes a line, the daemon answers
 //! with `ok` or `error: <problem>` on a line and closes.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use paneleter_core::Request;
 
@@ -24,19 +24,50 @@ pub fn answer(line: &str, carry_out: impl FnOnce(Request)) -> String {
     }
 }
 
+/// The longest command the daemon reads. Names in the layout file have no
+/// limit of their own, so the bound sits far above any name a person writes;
+/// it only keeps a client from holding the daemon's only thread with a line
+/// that never ends.
+pub const LONGEST: usize = 4096;
+
 /// Reads one command from `stream`, carries it out and answers.
 pub fn serve(stream: UnixStream, carry_out: impl FnOnce(Request)) {
-    let _ = stream.set_read_timeout(Some(PATIENCE));
     let _ = stream.set_write_timeout(Some(PATIENCE));
-    let mut line = String::new();
-    if let Err(error) = BufReader::new(&stream).read_line(&mut line) {
-        tracing::debug!(%error, "a client sent no command");
-        return;
-    }
-    let reply = answer(line.trim(), carry_out);
+    let reply = match read_command(&stream) {
+        Ok(line) => answer(line.trim(), carry_out),
+        Err(problem) => format!("error: {problem}"),
+    };
     if let Err(error) = writeln!(&stream, "{reply}") {
         tracing::debug!(%error, "a client left before the answer");
     }
+}
+
+/// One line from `stream`, given at most `PATIENCE` in all however slowly
+/// the client writes, and at most `LONGEST` bytes.
+fn read_command(mut stream: &UnixStream) -> Result<String, String> {
+    let deadline = Instant::now() + PATIENCE;
+    let mut line = Vec::new();
+    let mut chunk = [0; LONGEST];
+    while !line.contains(&b'\n') {
+        if line.len() > LONGEST {
+            return Err(format!("a command is at most {LONGEST} bytes"));
+        }
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or("the command did not arrive in time")?;
+        let _ = stream.set_read_timeout(Some(left));
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => line.extend_from_slice(&chunk[..n]),
+            Err(error) => return Err(format!("the command did not arrive: {error}")),
+        }
+    }
+    let end = line.iter().position(|b| *b == b'\n').unwrap_or(line.len());
+    if end > LONGEST {
+        return Err(format!("a command is at most {LONGEST} bytes"));
+    }
+    String::from_utf8(line[..end].to_vec()).map_err(|_| "a command must be UTF-8".into())
 }
 
 /// Sends `command` to the daemon listening on `socket`.
