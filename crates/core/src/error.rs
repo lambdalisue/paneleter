@@ -13,3 +13,9 @@ pub(crate) fn invalid(key: impl Into<String>, problem: impl Into<String>) -> Err
         problem: problem.into(),
     }
 }
+
+/// What is wrong with one value, for the caller to report under the key
+/// that holds it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Problem(pub(crate) String);

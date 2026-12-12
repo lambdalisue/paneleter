@@ -1,0 +1,40 @@
+use std::str::FromStr;
+
+use crate::error::Problem;
+use crate::{Direction, Request};
+
+/// A command as it is written after `paneleter` on the command line,
+/// limited to those that act on the running daemon.
+impl FromStr for Request {
+    type Err = Problem;
+
+    fn from_str(src: &str) -> Result<Self, Self::Err> {
+        let words: Vec<&str> = src.split_whitespace().collect();
+        let text = words.join(" ");
+        let fail = |which: String| Problem(format!("runs `{text}`, which {which}"));
+        let argument = |rest: &[&str], what: &str| match rest {
+            [] => Err(fail(format!("needs a {what}"))),
+            [one] => Ok(one.to_string()),
+            _ => Err(fail("has more words than it takes".into())),
+        };
+        let direction = |rest: &[&str]| {
+            let word = argument(rest, "direction")?;
+            match word.as_str() {
+                "left" => Ok(Direction::Left),
+                "right" => Ok(Direction::Right),
+                "up" => Ok(Direction::Up),
+                "down" => Ok(Direction::Down),
+                _ => Err(fail(format!("names an unknown direction `{word}`"))),
+            }
+        };
+        match words.as_slice() {
+            ["place", rest @ ..] => argument(rest, "panel").map(Request::Place),
+            ["move", "display", rest @ ..] => direction(rest).map(Request::MoveDisplay),
+            ["focus", "display", rest @ ..] => direction(rest).map(Request::FocusDisplay),
+            ["move", rest @ ..] => direction(rest).map(Request::Move),
+            ["focus", rest @ ..] => direction(rest).map(Request::Focus),
+            ["layout", "use", rest @ ..] => argument(rest, "layout").map(Request::LayoutUse),
+            _ => Err(fail("is not a command a hotkey can run".into())),
+        }
+    }
+}
