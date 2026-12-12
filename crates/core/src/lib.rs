@@ -4,5 +4,7 @@
 //! definitions and what occupies them, and never talks to a window system.
 
 mod config;
+mod geometry;
 
 pub use config::*;
+pub use geometry::*;
