@@ -1,0 +1,399 @@
+use super::*;
+
+const SCREEN: Rect = Rect {
+    x: 0,
+    y: 0,
+    w: 1200,
+    h: 900,
+};
+const MAIN: DisplayId = DisplayId(1);
+const SPACE: SpaceId = SpaceId(10);
+
+// Panel 1 fills the left half; panels 2 and 3 split the right half, and 2
+// grows down over 3 while 3 is empty.
+const CONFIG: &str = r#"
+cols = 2
+rows = 2
+
+[displays.main]
+match = "Main"
+layouts = ["two", "one"]
+
+[layouts]
+two = [
+  { x = 0, y = 0, w = 1, h = 2, alias = "left" },
+  { x = 1, y = 0, w = 1, h = 1 },
+  { x = 1, y = 1, w = 1, h = 1 },
+]
+one = [{ x = 0, y = 0, w = 2, h = 2 }]
+"#;
+
+fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
+    Rect { x, y, w, h }
+}
+
+fn set(window: u64, frame: Rect) -> Effect {
+    Effect::SetFrame {
+        window: WindowId(window),
+        frame,
+    }
+}
+
+fn display(id: DisplayId, name: &str, space: SpaceId) -> DisplayInfo {
+    DisplayInfo {
+        id,
+        name: name.to_owned(),
+        frame: SCREEN,
+        space,
+    }
+}
+
+fn state_with(config: &str) -> State {
+    let mut state = State::new(config.parse().expect("the file should load"));
+    state.handle(Event::DisplaysChanged(vec![display(MAIN, "Main", SPACE)]));
+    state
+}
+
+fn state() -> State {
+    state_with(CONFIG)
+}
+
+/// Opens `window` on the main space and focuses it, as a user would.
+fn open(state: &mut State, window: u64) -> Vec<Effect> {
+    let mut effects = state.handle(Event::WindowOpened {
+        window: WindowId(window),
+        space: SPACE,
+    });
+    effects.extend(focus(state, window));
+    effects
+}
+
+fn focus(state: &mut State, window: u64) -> Vec<Effect> {
+    state.handle(Event::WindowFocused {
+        window: WindowId(window),
+    })
+}
+
+fn place(state: &mut State, panel: &str) -> Vec<Effect> {
+    state.handle(Event::Request(Request::Place(panel.to_owned())))
+}
+
+/// Opens `window` and places it in `panel`, discarding the effects.
+fn placed(state: &mut State, window: u64, panel: &str) {
+    open(state, window);
+    place(state, panel);
+}
+
+mod windows {
+    use super::*;
+
+    #[test]
+    fn a_new_window_stays_where_it_opened() {
+        assert_eq!(open(&mut state(), 1), []);
+    }
+
+    #[test]
+    fn placing_the_focused_window_gives_it_the_panel_area() {
+        let mut state = state();
+        open(&mut state, 1);
+        assert_eq!(place(&mut state, "1"), [set(1, rect(0, 0, 600, 900))]);
+    }
+
+    #[test]
+    fn a_panel_is_found_by_its_alias() {
+        let mut state = state();
+        open(&mut state, 1);
+        assert_eq!(place(&mut state, "left"), [set(1, rect(0, 0, 600, 900))]);
+    }
+
+    #[test]
+    fn an_occupied_panel_grows_over_the_empty_one_below() {
+        let mut state = state();
+        open(&mut state, 1);
+        assert_eq!(place(&mut state, "2"), [set(1, rect(600, 0, 600, 900))]);
+    }
+
+    #[test]
+    fn filling_the_borrowed_panel_shrinks_the_borrower_back() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        open(&mut state, 2);
+        assert_eq!(
+            place(&mut state, "3"),
+            [
+                set(1, rect(600, 0, 600, 450)),
+                set(2, rect(600, 450, 600, 450))
+            ]
+        );
+    }
+
+    #[test]
+    fn placing_into_a_panel_the_layout_lacks_does_nothing() {
+        let mut state = state();
+        open(&mut state, 1);
+        assert_eq!(place(&mut state, "4"), []);
+        assert_eq!(place(&mut state, "right"), []);
+    }
+
+    #[test]
+    fn placing_without_a_focused_window_does_nothing() {
+        assert_eq!(place(&mut state(), "1"), []);
+    }
+
+    #[test]
+    fn closing_a_window_lets_the_panel_above_grow_back() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        assert_eq!(
+            state.handle(Event::WindowClosed {
+                window: WindowId(2)
+            }),
+            [set(1, rect(600, 0, 600, 900))]
+        );
+    }
+
+    #[test]
+    fn a_frame_already_requested_is_not_sent_again() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        assert_eq!(place(&mut state, "1"), []);
+    }
+}
+
+mod cascade {
+    use super::*;
+
+    #[test]
+    fn a_window_placed_on_an_occupied_panel_cascades_in_front() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        open(&mut state, 2);
+        assert_eq!(
+            place(&mut state, "1"),
+            [set(1, rect(0, 0, 588, 888)), set(2, rect(12, 12, 588, 888))]
+        );
+    }
+
+    #[test]
+    fn focusing_a_window_behind_brings_it_to_the_front_of_the_cascade() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "1");
+        assert_eq!(
+            focus(&mut state, 1),
+            [set(1, rect(12, 12, 588, 888)), set(2, rect(0, 0, 588, 888))]
+        );
+    }
+
+    #[test]
+    fn focusing_the_front_window_moves_nothing() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "1");
+        assert_eq!(focus(&mut state, 2), []);
+    }
+}
+
+mod moved_by_hand {
+    use super::*;
+
+    fn moved(state: &mut State, window: u64, frame: Rect) -> Vec<Effect> {
+        state.handle(Event::WindowMoved {
+            window: WindowId(window),
+            frame,
+        })
+    }
+
+    #[test]
+    fn the_move_paneleter_asked_for_keeps_the_window_in_its_panel() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        assert_eq!(moved(&mut state, 1, rect(600, 0, 600, 900)), []);
+        open(&mut state, 2);
+        assert_eq!(
+            place(&mut state, "3"),
+            [
+                set(1, rect(600, 0, 600, 450)),
+                set(2, rect(600, 450, 600, 450))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_frame_the_system_adjusted_still_counts_as_paneleters_own() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        assert_eq!(moved(&mut state, 1, rect(600, 0, 640, 900)), []);
+        assert_eq!(place(&mut state, "2"), []);
+    }
+
+    #[test]
+    fn a_window_moved_by_hand_is_released_and_the_others_regrow() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        moved(&mut state, 2, rect(600, 450, 600, 450));
+        assert_eq!(
+            moved(&mut state, 2, rect(100, 100, 500, 400)),
+            [set(1, rect(600, 0, 600, 900))]
+        );
+    }
+
+    #[test]
+    fn a_released_window_can_be_placed_again() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        moved(&mut state, 1, rect(0, 0, 600, 900));
+        moved(&mut state, 1, rect(100, 100, 500, 400));
+        assert_eq!(place(&mut state, "1"), [set(1, rect(0, 0, 600, 900))]);
+    }
+}
+
+mod layouts {
+    use super::*;
+
+    fn layout_use(state: &mut State, name: &str) -> Vec<Effect> {
+        state.handle(Event::Request(Request::LayoutUse(name.to_owned())))
+    }
+
+    #[test]
+    fn layout_use_switches_the_layout_of_the_focused_display() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        assert_eq!(
+            layout_use(&mut state, "one"),
+            [set(1, rect(0, 0, 1200, 900))]
+        );
+    }
+
+    #[test]
+    fn a_layout_not_listed_for_the_display_is_refused() {
+        let src = CONFIG
+            .replace(
+                "[layouts]",
+                "[displays.other]\nlayouts = [\"one\"]\n\n[layouts]",
+            )
+            .replace("layouts = [\"two\", \"one\"]", "layouts = [\"two\"]");
+        let mut state = state_with(&src);
+        placed(&mut state, 1, "1");
+        assert_eq!(layout_use(&mut state, "one"), []);
+    }
+
+    #[test]
+    fn windows_in_panels_the_new_layout_lacks_stay_put_and_return_after() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "2");
+        assert_eq!(
+            layout_use(&mut state, "one"),
+            [set(1, rect(0, 0, 1200, 900))]
+        );
+        assert_eq!(
+            layout_use(&mut state, "two"),
+            [set(1, rect(0, 0, 600, 900))]
+        );
+    }
+
+    #[test]
+    fn a_reload_keeps_the_layout_in_effect_while_it_is_listed() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        layout_use(&mut state, "one");
+        let config = CONFIG.replace("gap", "").parse().unwrap();
+        assert_eq!(state.handle(Event::ConfigChanged(config)), []);
+    }
+
+    #[test]
+    fn a_reload_goes_back_to_the_first_layout_when_the_one_in_effect_is_gone() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        layout_use(&mut state, "one");
+        let config = CONFIG
+            .replace("layouts = [\"two\", \"one\"]", "layouts = [\"two\"]")
+            .parse()
+            .unwrap();
+        assert_eq!(
+            state.handle(Event::ConfigChanged(config)),
+            [set(1, rect(0, 0, 600, 900))]
+        );
+    }
+
+    #[test]
+    fn a_reload_applies_changed_panels() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        let config = CONFIG
+            .replace("rows = 2", "rows = 2\ngap = 10")
+            .parse()
+            .unwrap();
+        assert_eq!(
+            state.handle(Event::ConfigChanged(config)),
+            [set(1, rect(10, 10, 585, 880))]
+        );
+    }
+}
+
+mod displays_and_spaces {
+    use super::*;
+
+    #[test]
+    fn windows_on_a_display_without_an_entry_are_left_alone() {
+        let mut state = state();
+        state.handle(Event::DisplaysChanged(vec![display(
+            MAIN,
+            "Elsewhere",
+            SPACE,
+        )]));
+        open(&mut state, 1);
+        assert_eq!(place(&mut state, "1"), []);
+    }
+
+    #[test]
+    fn each_space_fills_its_panels_independently() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        let other = SpaceId(11);
+        state.handle(Event::SpaceShown {
+            display: MAIN,
+            space: other,
+        });
+        state.handle(Event::WindowOpened {
+            window: WindowId(2),
+            space: other,
+        });
+        focus(&mut state, 2);
+        assert_eq!(place(&mut state, "3"), [set(2, rect(600, 450, 600, 450))]);
+    }
+
+    #[test]
+    fn a_window_taken_to_another_space_keeps_its_panel_there() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        let other = SpaceId(11);
+        state.handle(Event::SpaceShown {
+            display: MAIN,
+            space: other,
+        });
+        assert_eq!(
+            state.handle(Event::WindowSpaceChanged {
+                window: WindowId(2),
+                space: other,
+            }),
+            [set(1, rect(600, 0, 600, 900))]
+        );
+    }
+
+    #[test]
+    fn a_display_that_changes_size_reflows_its_windows() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        let mut info = display(MAIN, "Main", SPACE);
+        info.frame = rect(0, 25, 1000, 800);
+        assert_eq!(
+            state.handle(Event::DisplaysChanged(vec![info])),
+            [set(1, rect(0, 25, 500, 800))]
+        );
+    }
+}
