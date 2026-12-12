@@ -5,8 +5,14 @@
 use std::ffi::c_void;
 use std::ptr::{self, NonNull};
 
+use block2::RcBlock;
 use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::{CFData, CFRetained, CFString, CFType};
+use objc2_foundation::{
+    NSDistributedNotificationCenter, NSNotification, NSObjectProtocol, NSOperationQueue, ns_string,
+};
 use paneleter_core::Hotkey;
 
 use crate::{key_code, modifier_flags};
@@ -284,5 +290,38 @@ fn typing() -> impl Fn(u16, bool) -> Option<char> {
             return None;
         }
         char::from_u32(u32::from(text[0])).map(|c| c.to_ascii_lowercase())
+    }
+}
+
+/// Calls a handler on the main thread after the keyboard layout in use
+/// changes, which moves the keys that type letters and digits, for as long
+/// as this is kept.
+pub struct KeyboardLayoutWatch {
+    token: Retained<ProtocolObject<dyn NSObjectProtocol>>,
+}
+
+impl KeyboardLayoutWatch {
+    pub fn new(_mtm: MainThreadMarker, handler: impl Fn() + 'static) -> Self {
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| handler());
+        let token = unsafe {
+            NSDistributedNotificationCenter::defaultCenter()
+                .addObserverForName_object_queue_usingBlock(
+                    Some(ns_string!(
+                        "com.apple.Carbon.TISNotifySelectedKeyboardInputSourceChanged"
+                    )),
+                    None,
+                    Some(&NSOperationQueue::mainQueue()),
+                    &block,
+                )
+        };
+        KeyboardLayoutWatch { token }
+    }
+}
+
+impl Drop for KeyboardLayoutWatch {
+    fn drop(&mut self) {
+        unsafe {
+            NSDistributedNotificationCenter::defaultCenter().removeObserver((*self.token).as_ref())
+        };
     }
 }

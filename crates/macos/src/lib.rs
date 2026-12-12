@@ -13,6 +13,8 @@ mod ax;
 #[cfg(target_os = "macos")]
 mod displays;
 #[cfg(target_os = "macos")]
+mod file_watch;
+#[cfg(target_os = "macos")]
 mod hotkeys;
 #[cfg(target_os = "macos")]
 mod observer;
@@ -29,6 +31,8 @@ pub use applications::*;
 pub use ax::*;
 #[cfg(target_os = "macos")]
 pub use displays::*;
+#[cfg(target_os = "macos")]
+pub use file_watch::*;
 #[cfg(target_os = "macos")]
 pub use hotkeys::*;
 pub use key_codes::*;

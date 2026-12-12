@@ -39,6 +39,8 @@ pub struct Session {
     tokens: Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
     display_watch: Option<DisplayWatch>,
     hotkeys: Option<Hotkeys>,
+    /// The hotkey file last used, to bind again when the keys move.
+    hotkey_file: Option<HotkeyFile>,
     mtm: MainThreadMarker,
 }
 
@@ -64,6 +66,7 @@ impl Session {
                 tokens: Vec::new(),
                 display_watch: None,
                 hotkeys: None,
+                hotkey_file: None,
                 mtm,
             })
         });
@@ -103,15 +106,34 @@ impl Session {
                 }
             });
         }
+        self.hotkey_file = Some(file.clone());
+        let rejected = self.bind_hotkeys();
+        self.handle(Event::HotkeyFileChanged(file));
+        rejected
+    }
+
+    /// Binds the hotkeys in use again, as after the keyboard layout changed,
+    /// and returns the ones left unbound with the reason.
+    pub fn rebind_hotkeys(&mut self) -> Vec<(Hotkey, HotkeyError)> {
+        self.bind_hotkeys()
+    }
+
+    fn bind_hotkeys(&mut self) -> Vec<(Hotkey, HotkeyError)> {
+        let Some(file) = &self.hotkey_file else {
+            return Vec::new();
+        };
         let hotkeys = file.bindings.keys().cloned();
-        let rejected = match &mut self.hotkeys {
+        match &mut self.hotkeys {
             Some(bound) => bound.bind(hotkeys),
             None => hotkeys
                 .map(|hotkey| (hotkey, HotkeyError::Unavailable))
                 .collect(),
-        };
-        self.handle(Event::HotkeyFileChanged(file));
-        rejected
+        }
+    }
+
+    /// Lays out the desktop by `file` in place of the layout file used before.
+    pub fn use_layouts(&mut self, file: LayoutFile) {
+        self.handle(Event::LayoutFileChanged(file));
     }
 
     /// Carries out a command, as the CLI asks.
