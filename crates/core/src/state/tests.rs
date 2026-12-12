@@ -617,3 +617,24 @@ mod focus_history {
         );
     }
 }
+
+mod unmanaged_focus {
+    use super::*;
+
+    #[test]
+    fn a_command_does_nothing_once_focus_has_moved_to_a_window_paneleter_does_not_manage() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.handle(Event::UnmanagedFocused);
+        assert_eq!(place(&mut state, "2"), []);
+    }
+
+    #[test]
+    fn focusing_a_managed_window_again_brings_commands_back() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.handle(Event::UnmanagedFocused);
+        focus(&mut state, 1);
+        assert_eq!(place(&mut state, "2"), [set(1, rect(600, 0, 600, 900))]);
+    }
+}

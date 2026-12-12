@@ -45,6 +45,9 @@ pub enum Event {
     WindowFocused {
         window: WindowId,
     },
+    /// The focus moved to a window paneleter does not manage, such as a
+    /// dialog or the desktop, so commands have no window to act on.
+    UnmanagedFocused,
     /// Someone other than paneleter changed the window's frame. The platform
     /// drops the notifications its own `SetFrame` causes, because only it
     /// knows which ones they are: the system may adjust a requested frame
@@ -181,6 +184,9 @@ impl State {
                 if self.focused == Some(window) {
                     self.focused = None;
                 }
+            }
+            Event::UnmanagedFocused => {
+                self.focused = None;
             }
             Event::WindowFocused { window } => {
                 self.focused = Some(window);
