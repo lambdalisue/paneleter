@@ -52,6 +52,33 @@ impl Cells {
 }
 
 impl Layout {
+    /// The panels with maximal overlap in normalized screen coordinates.
+    /// Integer common coordinates avoid rounding ties differently when the
+    /// old and new layouts use different grids.
+    pub fn overlap_targets(&self, grid: Grid, old: &Panel, old_grid: Grid) -> Vec<usize> {
+        let overlap = |a: u32, len_a: u32, scale_a: u32, b: u32, len_b: u32, scale_b: u32| {
+            let start =
+                (u128::from(a) * u128::from(scale_a)).max(u128::from(b) * u128::from(scale_b));
+            let end = ((u128::from(a) + u128::from(len_a)) * u128::from(scale_a))
+                .min((u128::from(b) + u128::from(len_b)) * u128::from(scale_b));
+            end.saturating_sub(start)
+        };
+        let areas: Vec<_> = self
+            .panels
+            .iter()
+            .map(|panel| {
+                overlap(old.x, old.w, grid.cols, panel.x, panel.w, old_grid.cols)
+                    * overlap(old.y, old.h, grid.rows, panel.y, panel.h, old_grid.rows)
+            })
+            .collect();
+        let maximum = areas.iter().copied().max().unwrap_or(0);
+        areas
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, area)| (maximum > 0 && area == maximum).then_some(index))
+            .collect()
+    }
+
     /// Finds the base panel containing the window center, or the nearest
     /// rectangle when the center lies in a gap or outside the panels.
     pub fn panel_at_center(

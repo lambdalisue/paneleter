@@ -264,18 +264,14 @@ mod layouts {
     }
 
     #[test]
-    fn windows_in_panels_the_new_layout_lacks_stay_put_and_return_after() {
+    fn shrinking_to_one_panel_keeps_all_windows_in_the_stack() {
         let mut state = state();
         placed(&mut state, 1, "1");
         placed(&mut state, 2, "2");
-        assert_eq!(
-            layout_use(&mut state, "one"),
-            [set(1, rect(0, 0, 1200, 900))]
-        );
-        assert_eq!(
-            layout_use(&mut state, "two"),
-            [set(1, rect(0, 0, 600, 900))]
-        );
+        let effects = layout_use(&mut state, "one");
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(0));
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(0));
+        assert_eq!(effects.len(), 2);
     }
 
     #[test]
@@ -1019,4 +1015,122 @@ fn an_initial_observed_frame_enables_center_placement_without_a_manual_move() {
         frame: rect(600, 450, 600, 450),
     });
     assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+}
+
+mod layout_remapping {
+    use super::*;
+
+    const DAILY: &str = include_str!("../../../../examples/daily-use/layouts.toml");
+
+    fn daily() -> State {
+        let mut state = State::new(DAILY.parse().unwrap());
+        state.handle(Event::DisplaysChanged(vec![display(
+            MAIN,
+            "DELL U4025QW",
+            SPACE,
+        )]));
+        state
+    }
+
+    fn filled() -> State {
+        let mut state = daily();
+        for id in 1..=6 {
+            placed(&mut state, id, &id.to_string());
+        }
+        state
+    }
+
+    fn mapping(state: &State) -> Vec<Option<usize>> {
+        (1..=6)
+            .map(|id| state.windows[&WindowId(id)].panel.map(|panel| panel + 1))
+            .collect()
+    }
+
+    #[test]
+    fn shrinking_three_by_two_maps_panels_as_requested() {
+        let mut state = filled();
+        let effects = state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        assert_eq!(
+            mapping(&state),
+            [Some(1), Some(1), Some(2), Some(3), Some(4), Some(4)]
+        );
+        assert_eq!(
+            effects
+                .iter()
+                .filter(|effect| matches!(effect, Effect::SetFrame { .. }))
+                .count(),
+            6
+        );
+    }
+
+    #[test]
+    fn the_center_wide_layout_uses_the_same_shrinking_mapping() {
+        let mut state = filled();
+        state.handle(Event::Request(Request::LayoutUse("wide-3x2-center".into())));
+        assert_eq!(
+            mapping(&state),
+            [Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)]
+        );
+        state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        assert_eq!(
+            mapping(&state),
+            [Some(1), Some(1), Some(2), Some(3), Some(4), Some(4)]
+        );
+    }
+
+    #[test]
+    fn cycling_and_reloading_also_keep_every_assigned_window_in_a_panel() {
+        for reload in [false, true] {
+            let mut state = filled();
+            open(&mut state, 7);
+            if reload {
+                let changed = DAILY.replace(
+                    "layouts = [\"wide-3x2\", \"wide-3x2-center\", \"wide-2x2\"]",
+                    "layouts = [\"wide-2x2\"]",
+                );
+                state.handle(Event::LayoutFileChanged(changed.parse().unwrap()));
+            } else {
+                state.handle(Event::Request(Request::LayoutNext));
+                state.handle(Event::Request(Request::LayoutNext));
+            }
+            assert_eq!(
+                mapping(&state),
+                [Some(1), Some(1), Some(2), Some(3), Some(4), Some(4)]
+            );
+            assert_eq!(state.windows[&WindowId(7)].panel, None);
+        }
+    }
+
+    #[test]
+    fn unequal_stacks_stay_together_and_break_ties_by_window_count() {
+        let mut state = filled();
+        placed(&mut state, 7, "1");
+        placed(&mut state, 8, "1");
+        state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        assert_eq!(
+            mapping(&state),
+            [Some(1), Some(2), Some(2), Some(3), Some(4), Some(4)]
+        );
+        for id in [1, 7, 8] {
+            assert_eq!(state.windows[&WindowId(id)].panel, Some(0));
+        }
+    }
+
+    #[test]
+    fn a_layout_change_does_not_remap_windows_on_another_display() {
+        let mut state = filled();
+        state.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "DELL U4025QW", SPACE),
+            display(DisplayId(2), "DELL S2725QS", SpaceId(20)),
+        ]));
+        open(&mut state, 7);
+        state.handle(Event::WindowSpaceChanged {
+            window: WindowId(7),
+            space: SpaceId(20),
+        });
+        place(&mut state, "3");
+        focus(&mut state, 6);
+        state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        assert_eq!(state.windows[&WindowId(7)].panel, Some(2));
+    }
 }

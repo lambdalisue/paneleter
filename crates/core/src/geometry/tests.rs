@@ -515,3 +515,15 @@ l = [
         assert_eq!(at(rect(i32::MIN, i32::MIN, 1, 1)), Some(0));
     }
 }
+
+#[test]
+fn remapping_candidates_maximize_overlap_even_across_different_grids() {
+    let new = load(
+        "cols = 2\nrows = 2\n[layouts]\nl = [\n{x=0,y=0,w=1,h=1},\n{x=1,y=0,w=1,h=1},\n{x=0,y=1,w=1,h=1},\n{x=1,y=1,w=1,h=1},\n]",
+    );
+    let old = load("cols = 3\nrows = 2\n[layouts]\nl = [{x=1,y=0,w=1,h=1}]");
+    assert_eq!(
+        new.layouts["l"].overlap_targets(new.grid, &old.layouts["l"].panels[0], old.grid),
+        [0, 1]
+    );
+}

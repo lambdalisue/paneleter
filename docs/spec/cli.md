@@ -36,6 +36,15 @@ nothing. `layout use` accepts only a layout listed for that display, and
 changes only which layout is in effect: the layout file is never written.
 `layout next` uses the same display and list.
 
+Changing layouts reassigns every placed window to a new panel, keeping
+existing stacks together. Each old panel prefers the new panels with the
+largest overlap in screen proportions, before gravity borrows empty panels.
+Unambiguous assignments are made first; ties then prefer fewer windows in
+the destination panel, followed by fewer windows in its row and column,
+then the first panel in layout order. Tied old panels are processed in
+layout order. Unplaced windows stay where they are. The same reassignment
+applies when reloading a changed layout file.
+
 `focus panel` stays on the focused window's display and Space. An empty
 panel leaves the focus unchanged.
 

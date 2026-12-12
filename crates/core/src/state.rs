@@ -116,9 +116,7 @@ struct Screen {
 #[derive(Debug, Clone)]
 struct Window {
     space: SpaceId,
-    /// The panel index the window was sent to. It is kept when the layout in
-    /// effect has no such panel, so the window returns there when a layout
-    /// that has it is back in effect.
+    /// The assigned panel index, remapped when the layout changes.
     panel: Option<usize>,
     /// When the window last came to the front of its panel; the larger, the
     /// nearer the front.
@@ -258,7 +256,8 @@ impl State {
                 };
             }
             Event::LayoutFileChanged(file) => {
-                self.file = file;
+                let previous_file = std::mem::replace(&mut self.file, file);
+                let previous_screens = self.screens.clone();
                 let screens: Vec<(DisplayId, String, Option<String>)> = self
                     .screens
                     .iter()
@@ -270,6 +269,7 @@ impl State {
                         screen.layout = layout;
                     }
                 }
+                self.remap_windows(&previous_file, &previous_screens);
                 dirty.extend(self.spaces.keys().copied());
             }
             Event::Request(Request::PlaceAtCenter) => {
@@ -385,10 +385,13 @@ impl State {
                     && let Some(entry) = self.file.display(&screen.name)
                     && entry.layouts.contains(&name)
                 {
+                    let previous_file = self.file.clone();
+                    let previous_screens = self.screens.clone();
                     self.screens
                         .get_mut(&display)
                         .expect("known display")
                         .layout = Some(name);
+                    self.remap_windows(&previous_file, &previous_screens);
                     dirty.extend(
                         self.spaces
                             .iter()
@@ -417,6 +420,102 @@ impl State {
         match kept {
             Some(kept) if entry.layouts.contains(&kept) => Some(kept),
             _ => entry.layouts.first().cloned(),
+        }
+    }
+
+    fn remap_windows(&mut self, old_file: &LayoutFile, previous: &BTreeMap<DisplayId, Screen>) {
+        for (&display, screen) in &self.screens {
+            let Some(layout) = screen
+                .layout
+                .as_ref()
+                .and_then(|name| self.file.layouts.get(name))
+            else {
+                continue;
+            };
+            let old_screen = previous.get(&display).unwrap_or(screen);
+            let old_layout = old_screen
+                .layout
+                .as_ref()
+                .and_then(|name| old_file.layouts.get(name));
+            if old_layout == Some(layout)
+                && old_file.grid == self.file.grid
+                && old_file.gap == self.file.gap
+            {
+                continue;
+            }
+            let old_areas = old_layout
+                .map(|old| {
+                    old.areas(
+                        old_file.grid,
+                        old_file.gap,
+                        old_screen.frame,
+                        &(0..old.panels.len()).collect(),
+                    )
+                })
+                .unwrap_or_default();
+            for (&space, _) in self.spaces.iter().filter(|(_, id)| **id == display) {
+                let mut groups: BTreeMap<usize, Vec<WindowId>> = BTreeMap::new();
+                for (&id, window) in self.windows.iter().filter(|(_, w)| w.space == space) {
+                    if let Some(panel) = window.panel {
+                        groups.entry(panel).or_default().push(id);
+                    }
+                }
+                let mut assignments: Vec<_> = groups
+                    .into_iter()
+                    .map(|(panel, windows)| {
+                        let mut targets = old_layout
+                            .and_then(|old| old.panels.get(panel))
+                            .map(|old| layout.overlap_targets(self.file.grid, old, old_file.grid))
+                            .unwrap_or_default();
+                        if targets.is_empty() {
+                            let frame = old_areas
+                                .get(&panel)
+                                .copied()
+                                .or(self.windows[&windows[0]].frame);
+                            targets.push(
+                                frame
+                                    .and_then(|frame| {
+                                        layout.panel_at_center(
+                                            self.file.grid,
+                                            self.file.gap,
+                                            screen.frame,
+                                            frame,
+                                        )
+                                    })
+                                    .unwrap_or(0),
+                            );
+                        }
+                        (panel, windows, targets)
+                    })
+                    .collect();
+                assignments.sort_by_key(|(panel, _, targets)| (targets.len() != 1, *panel));
+                let mut loads = vec![0usize; layout.panels.len()];
+                for (_, windows, targets) in assignments {
+                    let target = *targets
+                        .iter()
+                        .min_by_key(|&&index| {
+                            let panel = &layout.panels[index];
+                            let row = 2 * u64::from(panel.y) + u64::from(panel.h);
+                            let column = 2 * u64::from(panel.x) + u64::from(panel.w);
+                            let cross_load: usize = layout
+                                .panels
+                                .iter()
+                                .zip(&loads)
+                                .map(|(p, &load)| {
+                                    usize::from(2 * u64::from(p.y) + u64::from(p.h) == row) * load
+                                        + usize::from(2 * u64::from(p.x) + u64::from(p.w) == column)
+                                            * load
+                                })
+                                .sum();
+                            (loads[index], cross_load, index)
+                        })
+                        .expect("each group has a destination");
+                    loads[target] += windows.len();
+                    for window in windows {
+                        self.windows.get_mut(&window).expect("known window").panel = Some(target);
+                    }
+                }
+            }
         }
     }
 
