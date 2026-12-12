@@ -8,8 +8,13 @@ built on it are recorded as ADRs.
 
 paneleter is a window manager that places windows into **panels**. The user
 divides each screen into a grid (for example 8 columns by 4 rows) and names
-rectangles of cells as panels. A command sends the focused window to a panel;
-paneleter moves and resizes it there.
+rectangles of cells as panels. A global hotkey or a CLI command sends the
+focused window to a panel; paneleter moves and resizes it there. paneleter
+binds the hotkeys a file of their own defines, kept apart from the layouts,
+and every action they trigger is also a CLI command, so a user may bind keys
+with paneleter or with a tool they already use. paneleter binds no key the
+user has not chosen; a settings app offers recommended bindings as presets
+that one button writes into the hotkey file.
 
 Two rules make a fixed set of panels feel fluid:
 
@@ -57,5 +62,3 @@ layout to adapt when some of those places are empty.
   hand is released from its panel rather than snapped back.
 - Act as a Wayland compositor. On Linux it drives compositors that expose an
   IPC for moving windows, and X11 window managers through EWMH.
-- Bind global hotkeys of its own at first. A CLI talks to the daemon, and the
-  user binds keys with the tool they already use.
