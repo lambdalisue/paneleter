@@ -81,5 +81,6 @@ Scoped Commits:
 | `ci` | `.github/` |
 | `nix` | `flake.nix`, `flake.lock` |
 | `deps` | dependency updates |
+| `config` | example configurations in `examples/` |
 
 Add a row when a new area appears.

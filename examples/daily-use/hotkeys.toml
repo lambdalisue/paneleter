@@ -1,0 +1,25 @@
+[bindings]
+"alt-h" = "focus left"
+"alt-j" = "focus down"
+"alt-k" = "focus up"
+"alt-l" = "focus right"
+"ctrl-alt-h" = "move left"
+"ctrl-alt-j" = "move down"
+"ctrl-alt-k" = "move up"
+"ctrl-alt-l" = "move right"
+
+"alt-left" = "focus display left"
+"alt-down" = "focus display down"
+"alt-up" = "focus display up"
+"alt-right" = "focus display right"
+"ctrl-alt-left" = "move display left"
+"ctrl-alt-down" = "move display down"
+"ctrl-alt-up" = "move display up"
+"ctrl-alt-right" = "move display right"
+
+# Aliases preserve the physical key positions when switching to 2x2.
+"ctrl-alt-home" = "place home"
+"ctrl-alt-pageup" = "place pageup"
+"ctrl-alt-delete" = "place delete"
+"ctrl-alt-end" = "place end"
+"ctrl-alt-pagedown" = "place pagedown"
