@@ -23,15 +23,21 @@ compared as reported, without implicit case folding or Unicode normalization.
 
 ### Display attributes
 
-| Path                                            | Type   | Meaning                                      |
-| ----------------------------------------------- | ------ | -------------------------------------------- |
-| `identifier`                                    | string | The platform's display identifier            |
-| `name`                                          | string | The system-reported display name             |
-| `position.x`, `position.y`                      | number | Top-left position of the full display bounds |
-| `size.width`, `size.height`                     | number | Full display size after rotation             |
-| `work_area.position.x`, `work_area.position.y`  | number | Top-left position of the usable work area    |
-| `work_area.size.width`, `work_area.size.height` | number | Usable size excluding system-reserved areas  |
-| `metadata.<os>.<key>`                           | scalar | Additional platform-reported metadata        |
+| Path                                            | Type   | Meaning                                             |
+| ----------------------------------------------- | ------ | --------------------------------------------------- |
+| `identifier`                                    | string | The platform's display identifier                   |
+| `name`                                          | string | The system-reported display name                    |
+| `orientation`                                   | string | `landscape`, `portrait`, or `square` after rotation |
+| `position.x`, `position.y`                      | number | Top-left position of the full display bounds        |
+| `size.width`, `size.height`                     | number | Full display size after rotation                    |
+| `work_area.position.x`, `work_area.position.y`  | number | Top-left position of the usable work area           |
+| `work_area.size.width`, `work_area.size.height` | number | Usable size excluding system-reserved areas         |
+| `metadata.<os>.<key>`                           | scalar | Additional platform-reported metadata               |
+
+Orientation is derived from the full logical display bounds after rotation:
+`landscape` when width exceeds height, `portrait` when height exceeds width,
+and `square` when they are equal. It does not depend on the work area or the
+panel layout. An upside-down display keeps the same orientation classification.
 
 An identifier's lifetime follows the platform's guarantees. The rule system
 does not assume that every identifier survives reconnecting a display or
@@ -195,6 +201,7 @@ name = "wide"
 selection = "unique"
 match = [
   { field = "name", equals = "DELL U4025QW" },
+  { field = "orientation", equals = "landscape" },
   { field = "position.x", near = 0, tolerance = 32 },
   { field = "size.width", range = [5000, 5200] },
 ]
@@ -205,6 +212,7 @@ name = "portrait"
 selection = "unique"
 match = [
   { field = "name", regex = '^DELL S2725' },
+  { field = "orientation", equals = "portrait" },
   { field = "position.x", range = [-2000, -1700] },
 ]
 layout = "portrait-1x3"
