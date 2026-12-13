@@ -12,7 +12,8 @@ fn daemon_starts_the_daemon_with_the_default_files() {
         parse(&["daemon"]),
         Ok(Command::Daemon {
             layouts: None,
-            hotkeys: None
+            hotkeys: None,
+            recovery: RecoveryOptions::default()
         })
     );
 }
@@ -24,6 +25,7 @@ fn daemon_takes_another_layout_file() {
         Ok(Command::Daemon {
             layouts: Some(PathBuf::from("/tmp/l.toml")),
             hotkeys: None,
+            recovery: RecoveryOptions::default(),
         })
     );
 }
@@ -75,6 +77,7 @@ fn daemon_takes_another_hotkey_file() {
         Ok(Command::Daemon {
             layouts: None,
             hotkeys: Some(PathBuf::from("/tmp/h.toml")),
+            recovery: RecoveryOptions::default(),
         })
     );
 }
@@ -85,4 +88,17 @@ fn hotkeys_needs_a_path() {
         parse(&["daemon", "--hotkeys"]),
         Err("`--hotkeys` needs a path".into())
     );
+}
+
+#[test]
+fn startup_restore_is_latest_by_default_and_can_be_disabled_or_named() {
+    for choice in ["latest", "none", "work"] {
+        let Command::Daemon { recovery, .. } = parse(&["daemon", "--restore", choice]).unwrap()
+        else {
+            panic!("daemon")
+        };
+        assert_eq!(recovery.restore, choice);
+    }
+    assert!(parse(&["daemon", "--restore", "../work"]).is_err());
+    assert!(parse(&["daemon", "--autosave-seconds", "-1"]).is_err());
 }

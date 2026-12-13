@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+mod recovery;
+
 use crate::geometry::{Bounds, nearest};
 use crate::{Direction, Hotkey, HotkeyFile, Layout, LayoutFile, Rect};
 

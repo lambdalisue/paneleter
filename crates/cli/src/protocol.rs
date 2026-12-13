@@ -11,7 +11,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 #[cfg(any(test, target_os = "macos"))]
-use paneleter_core::Request;
+use crate::control::Operation;
 
 /// How long either side waits for the other. The daemon handles commands
 /// one at a time on its only thread, so a client that stops talking must
@@ -20,12 +20,12 @@ const PATIENCE: Duration = Duration::from_secs(1);
 
 /// The daemon's answer to `line`, carrying the command out when it is one.
 #[cfg(any(test, target_os = "macos"))]
-pub fn answer(line: &str, carry_out: impl FnOnce(Request)) -> String {
-    match line.parse::<Request>() {
-        Ok(request) => {
-            carry_out(request);
-            "ok".into()
-        }
+pub fn answer(line: &str, carry_out: impl FnOnce(Operation) -> Result<(), String>) -> String {
+    match line.parse::<Operation>() {
+        Ok(request) => match carry_out(request) {
+            Ok(()) => "ok".into(),
+            Err(problem) => format!("error: {problem}"),
+        },
         Err(problem) => format!("error: {problem}"),
     }
 }
@@ -39,7 +39,7 @@ pub const LONGEST: usize = 4096;
 
 /// Reads one command from `stream`, carries it out and answers.
 #[cfg(any(test, target_os = "macos"))]
-pub fn serve(stream: UnixStream, carry_out: impl FnOnce(Request)) {
+pub fn serve(stream: UnixStream, carry_out: impl FnOnce(Operation) -> Result<(), String>) {
     let _ = stream.set_write_timeout(Some(PATIENCE));
     let reply = match read_command(&stream) {
         Ok(line) => answer(line.trim(), carry_out),

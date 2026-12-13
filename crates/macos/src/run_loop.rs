@@ -89,3 +89,26 @@ unsafe extern "C-unwind" fn callback(
         descriptor.enable_call_backs(kCFFileDescriptorReadCallBack);
     }
 }
+
+/// A repeating main-thread callback, cancelled when its owner is dropped.
+pub struct Timer {
+    timer: objc2::rc::Retained<objc2_foundation::NSTimer>,
+}
+impl Timer {
+    pub fn new(_mtm: MainThreadMarker, seconds: f64, callback: impl FnMut() + 'static) -> Self {
+        use block2::RcBlock;
+        use objc2_foundation::NSTimer;
+        use std::cell::RefCell;
+        let callback = RefCell::new(callback);
+        let block = RcBlock::new(move |_: NonNull<NSTimer>| (callback.borrow_mut())());
+        // SAFETY: callers construct and drop the timer on the main thread.
+        let timer =
+            unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(seconds, true, &block) };
+        Self { timer }
+    }
+}
+impl Drop for Timer {
+    fn drop(&mut self) {
+        self.timer.invalidate();
+    }
+}

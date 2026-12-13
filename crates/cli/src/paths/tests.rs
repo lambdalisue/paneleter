@@ -81,3 +81,20 @@ fn the_hotkey_file_sits_beside_the_layout_file() {
 fn without_a_home_there_is_no_hotkey_file() {
     assert_eq!(hotkey_file(env(&[])), None);
 }
+
+#[test]
+fn snapshots_use_state_storage_and_rules_use_configuration_storage() {
+    assert_eq!(
+        snapshot_directory(env(&[("XDG_STATE_HOME", "/state"), ("HOME", "/h")])),
+        Some(PathBuf::from("/state/paneleter/snapshots"))
+    );
+    assert_eq!(
+        snapshot_directory(env(&[("HOME", "/h")])),
+        Some(PathBuf::from("/h/.local/state/paneleter/snapshots"))
+    );
+    assert_eq!(
+        rules_file(env(&[("XDG_CONFIG_HOME", "/config")])),
+        Some(PathBuf::from("/config/paneleter/rules.toml"))
+    );
+    assert_eq!(snapshot_directory(env(&[])), None);
+}

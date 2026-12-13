@@ -24,6 +24,20 @@ fn directory(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     Some(config.join("paneleter"))
 }
 
+#[cfg(any(test, target_os = "macos"))]
+pub fn rules_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    Some(directory(env)?.join("rules.toml"))
+}
+
+#[cfg(any(test, target_os = "macos"))]
+pub fn snapshot_directory(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let set = |key: &str| env(key).filter(|value| !value.is_empty());
+    let state = set("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| set("HOME").map(|home| PathBuf::from(home).join(".local/state")))?;
+    Some(state.join("paneleter/snapshots"))
+}
+
 /// Where the daemon listens for commands. Outside a per-user runtime
 /// directory, the user's name keeps two users' daemons apart.
 pub fn socket(env: impl Fn(&str) -> Option<OsString>) -> PathBuf {

@@ -10,10 +10,17 @@ use paneleter_core::{Hotkey, HotkeyFile, LayoutFile};
 use paneleter_macos::{FileWatch, HotkeyError, KeyboardLayoutWatch, Readable, Session, is_trusted};
 
 use crate::reload::{Outcome, Reload};
+use crate::{
+    args::RecoveryOptions, control::Operation, recovery::Recovery, snapshots::SnapshotStore,
+};
 use crate::{paths, protocol};
 
 /// Runs the daemon on the main thread until the process is stopped.
-pub fn run(layouts: Option<PathBuf>, hotkeys: Option<PathBuf>) -> Result<(), String> {
+pub fn run(
+    layouts: Option<PathBuf>,
+    hotkeys: Option<PathBuf>,
+    options: RecoveryOptions,
+) -> Result<(), String> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
@@ -32,6 +39,23 @@ pub fn run(layouts: Option<PathBuf>, hotkeys: Option<PathBuf>) -> Result<(), Str
         Outcome::Same => unreachable!("a first read either changes or fails"),
     };
     warn_about(&layouts, &file);
+    let snapshot_dir = options
+        .snapshot_dir
+        .clone()
+        .or_else(|| paths::snapshot_directory(env))
+        .ok_or("no snapshot directory: set HOME or pass --snapshot-dir")?;
+    let store = SnapshotStore::new(snapshot_dir);
+    // Read before adopting windows or starting autosave. A corrupt source must
+    // never be replaced by a fresh empty session on a failed startup.
+    let startup = if options.restore == "none" {
+        None
+    } else {
+        let snapshot = store.load(&options.restore)?;
+        if snapshot.is_none() && options.restore != "latest" {
+            return Err(format!("snapshot `{}` does not exist", options.restore));
+        }
+        snapshot
+    };
     let mtm = MainThreadMarker::new().ok_or("the daemon must run on the main thread")?;
     if !is_trusted(true) {
         return Err(
@@ -45,6 +69,32 @@ pub fn run(layouts: Option<PathBuf>, hotkeys: Option<PathBuf>) -> Result<(), Str
         .set_nonblocking(true)
         .map_err(|error| format!("cannot listen on {}: {error}", socket.display()))?;
     let session = Session::start(file, mtm);
+    let recovery = Rc::new(RefCell::new(Recovery::new(
+        Rc::clone(&session),
+        store,
+        options.rules.or_else(|| paths::rules_file(env)),
+    )));
+    if let Some(snapshot) = startup {
+        recovery.borrow_mut().restore(&options.restore, &snapshot);
+    }
+    if options.apply_rules {
+        recovery.borrow_mut().carry_out(Operation::ApplyRules)?;
+    }
+    let _autosave = if options.autosave_seconds == 0 {
+        None
+    } else {
+        recovery.borrow_mut().autosave()?;
+        let recovery = Rc::clone(&recovery);
+        Some(paneleter_macos::Timer::new(
+            mtm,
+            options.autosave_seconds as f64,
+            move || {
+                if let Err(problem) = recovery.borrow_mut().autosave() {
+                    tracing::warn!(%problem, "could not save latest snapshot");
+                }
+            },
+        ))
+    };
     let _layout_watch = watched(&layouts, {
         let session = Rc::clone(&session);
         let path = layouts.clone();
@@ -73,7 +123,9 @@ pub fn run(layouts: Option<PathBuf>, hotkeys: Option<PathBuf>) -> Result<(), Str
                 tracing::warn!(%error, "dropped a client");
                 continue;
             }
-            protocol::serve(stream, |request| session.borrow_mut().request(request));
+            protocol::serve(stream, |operation| {
+                recovery.borrow_mut().carry_out(operation)
+            });
         }
     })
     .ok_or("cannot watch the socket")?;

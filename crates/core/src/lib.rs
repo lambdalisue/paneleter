@@ -8,10 +8,12 @@ mod error;
 mod geometry;
 mod hotkey_file;
 mod layout_file;
+mod recovery;
 mod state;
 
 pub use error::*;
 pub use geometry::*;
 pub use hotkey_file::*;
 pub use layout_file::*;
+pub use recovery::*;
 pub use state::*;

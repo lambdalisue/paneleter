@@ -12,7 +12,8 @@ pub enum Direction {
 
 /// A rectangle in logical pixels, its origin at the top left and `y`
 /// growing downward.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rect {
     pub x: i32,
     pub y: i32,

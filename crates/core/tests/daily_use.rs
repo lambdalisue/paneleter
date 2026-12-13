@@ -116,3 +116,11 @@ fn daily_use_binds_every_requested_navigation_command() {
         Request::LayoutNext
     );
 }
+
+#[test]
+fn the_daily_use_rules_start_without_moving_any_windows() {
+    let rules: paneleter_core::RulesFile = include_str!("../../../examples/daily-use/rules.toml")
+        .parse()
+        .unwrap();
+    assert!(rules.rules.is_empty());
+}

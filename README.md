@@ -3,8 +3,8 @@
 A window manager that places windows into panels drawn on a screen grid.
 
 > [!NOTE]
-> paneleter is at an early design stage. Nothing below works yet; it shows
-> what the project aims for.
+> paneleter is under active development. The daemon currently runs on macOS
+> and requires Accessibility permission.
 
 Divide the screen into a grid, mark rectangles of cells as numbered panels,
 and send windows to them:
@@ -37,6 +37,21 @@ file applies the new layout at once.
 Not released yet.
 
 ## Usage
+
+The daemon restores the latest saved layouts and placements by default and
+updates the snapshot every two seconds. Recovery does not launch applications.
+
+```sh
+paneleter daemon                        # restore latest
+paneleter daemon --restore none         # start without recovery
+paneleter snapshot save work            # save the current arrangement
+paneleter snapshot restore work         # restore existing windows
+paneleter daemon --restore work         # use a named snapshot at startup
+paneleter rules apply                   # arrange windows matching rules.toml
+```
+
+See [placement recovery](docs/spec/recovery.md) for matching rules, storage,
+and startup options. Snapshots are machine-managed JSON files.
 
 ## Development
 

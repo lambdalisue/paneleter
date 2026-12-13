@@ -168,6 +168,58 @@ impl Session {
         self.handle(Event::Request(request));
     }
 
+    fn window_identities(&self) -> Vec<(WindowId, paneleter_core::WindowIdentity)> {
+        self.windows
+            .iter()
+            .map(|known| {
+                let app = NSRunningApplication::runningApplicationWithProcessIdentifier(
+                    known.window.pid(),
+                );
+                (
+                    known.id,
+                    paneleter_core::WindowIdentity {
+                        app: app
+                            .as_ref()
+                            .and_then(|app| app.localizedName())
+                            .map(|name| name.to_string())
+                            .unwrap_or_default(),
+                        bundle_id: app
+                            .as_ref()
+                            .and_then(|app| app.bundleIdentifier())
+                            .map(|id| id.to_string()),
+                        pid: known.window.pid() as u32,
+                        number: known.number,
+                        title: known.window.title().unwrap_or_default(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    pub fn snapshot(&self) -> paneleter_core::Snapshot {
+        self.state.snapshot(&self.window_identities())
+    }
+
+    pub fn restore_snapshot(&mut self, snapshot: &paneleter_core::Snapshot) -> (usize, usize) {
+        let outcome = self
+            .state
+            .restore_snapshot(snapshot, &self.window_identities());
+        for effect in outcome.effects {
+            self.apply(effect);
+        }
+        self.sync_indicators();
+        (outcome.applied, outcome.skipped)
+    }
+
+    pub fn apply_rules(&mut self, rules: &paneleter_core::RulesFile) -> (usize, usize) {
+        let outcome = self.state.apply_rules(rules, &self.window_identities());
+        for effect in outcome.effects {
+            self.apply(effect);
+        }
+        self.sync_indicators();
+        (outcome.applied, outcome.skipped)
+    }
+
     fn handle(&mut self, event: Event) {
         tracing::debug!(?event, "handling");
         let before = if matches!(&event, Event::Request(_) | Event::HotkeyPressed(_)) {

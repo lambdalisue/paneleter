@@ -1531,3 +1531,182 @@ fn an_unapplied_frame_is_not_cached_as_a_successful_placement() {
     });
     assert_eq!(place(&mut state, "2"), [set(1, rect(600, 0, 600, 900))]);
 }
+
+mod recovery {
+    use super::*;
+    use crate::{RulesFile, Snapshot, WindowIdentity};
+
+    fn identities() -> Vec<(WindowId, WindowIdentity)> {
+        (1..=3)
+            .map(|id| {
+                (
+                    WindowId(id),
+                    WindowIdentity {
+                        app: "Editor".into(),
+                        bundle_id: None,
+                        pid: 1,
+                        number: Some(id as u32),
+                        title: format!("document {id}"),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_restart_restores_layout_all_stacks_and_original_free_frames() {
+        let mut original = state();
+        for id in 1..=2 {
+            open(&mut original, id);
+            original.handle(Event::WindowFrameObserved {
+                window: WindowId(id),
+                frame: rect(20, 30, 400, 300),
+            });
+            place(&mut original, "1");
+        }
+        original.handle(Event::Request(Request::LayoutUse("one".into())));
+        let snapshot = original.snapshot(&identities());
+        let roundtrip: Snapshot = snapshot.to_json().unwrap().parse().unwrap();
+        assert_eq!(snapshot, roundtrip);
+        let mut restarted = state();
+        open(&mut restarted, 1);
+        open(&mut restarted, 2);
+        let outcome = restarted.restore_snapshot(&roundtrip, &identities());
+        assert_eq!(outcome.applied, 2);
+        assert_eq!(restarted.screens[&MAIN].layout.as_deref(), Some("one"));
+        assert_eq!(
+            restarted
+                .window_statuses()
+                .iter()
+                .filter(|w| w.panel == Some(1))
+                .count(),
+            2
+        );
+        assert!(
+            !outcome
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Focus { .. }))
+        );
+        focus(&mut restarted, 1);
+        assert!(
+            restarted
+                .handle(Event::Request(Request::TogglePlacement))
+                .contains(&set(1, rect(20, 30, 400, 300)))
+        );
+    }
+
+    #[test]
+    fn missing_windows_and_removed_layouts_do_not_guess_destinations() {
+        let mut original = state();
+        placed(&mut original, 1, "1");
+        let mut snapshot = original.snapshot(&identities());
+        snapshot.displays[0].layout = "removed".into();
+        let mut restarted = state();
+        open(&mut restarted, 1);
+        let outcome = restarted.restore_snapshot(&snapshot, &identities());
+        assert_eq!(outcome.applied, 0);
+        assert_eq!(restarted.windows[&WindowId(1)].panel, None);
+    }
+
+    #[test]
+    fn rules_arrange_all_matching_existing_windows_without_changing_focus() {
+        let mut state = state();
+        open(&mut state, 1);
+        open(&mut state, 2);
+        let rules: RulesFile = "[[rules]]\napp='Editor'\ndisplay='Main'\npanel=2"
+            .parse()
+            .unwrap();
+        let outcome = state.apply_rules(&rules, &identities());
+        assert_eq!(outcome.applied, 2);
+        assert_eq!(state.focused, Some(WindowId(2)));
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(1));
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(1));
+        assert_eq!(outcome.effects.len(), 2);
+    }
+}
+
+mod recovery_replacement {
+    use super::*;
+    use crate::WindowIdentity;
+
+    #[test]
+    fn restoring_a_snapshot_releases_later_assignments_in_place() {
+        let mut state = state();
+        let identities = vec![(
+            WindowId(1),
+            WindowIdentity {
+                app: "Editor".into(),
+                bundle_id: None,
+                pid: 1,
+                number: Some(1),
+                title: "document".into(),
+            },
+        )];
+        placed(&mut state, 1, "1");
+        let snapshot = state.snapshot(&identities);
+        placed(&mut state, 2, "3");
+        state.restore_snapshot(&snapshot, &identities);
+        assert_eq!(state.windows[&WindowId(2)].panel, None);
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(0));
+    }
+
+    #[test]
+    fn restoring_layouts_does_not_depend_on_the_focused_display() {
+        let config = CONFIG.replace(
+            "[layouts]",
+            "[displays.other]\nmatch='Other'\nlayouts=['two','one']\n\n[layouts]",
+        );
+        let mut original = state_with(&config);
+        original.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "Main", SPACE),
+            display(DisplayId(2), "Other", SpaceId(20)),
+        ]));
+        original.screens.get_mut(&MAIN).unwrap().layout = Some("one".into());
+        let snapshot = original.snapshot(&[]);
+        let mut restarted = state_with(&config);
+        restarted.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "Main", SPACE),
+            display(DisplayId(2), "Other", SpaceId(20)),
+        ]));
+        restarted.restore_snapshot(&snapshot, &[]);
+        assert_eq!(restarted.screens[&MAIN].layout.as_deref(), Some("one"));
+        assert_eq!(
+            restarted.screens[&DisplayId(2)].layout.as_deref(),
+            Some("two")
+        );
+    }
+}
+
+#[test]
+fn recovery_adapts_original_frame_space_to_a_new_login() {
+    let mut original = state();
+    open(&mut original, 1);
+    original.handle(Event::WindowFrameObserved {
+        window: WindowId(1),
+        frame: rect(20, 30, 400, 300),
+    });
+    place(&mut original, "1");
+    let identity = crate::WindowIdentity {
+        app: "Editor".into(),
+        bundle_id: None,
+        pid: 1,
+        number: Some(1),
+        title: "doc".into(),
+    };
+    let identities = vec![(WindowId(1), identity)];
+    let snapshot = original.snapshot(&identities);
+    let mut restarted = State::new(CONFIG.parse().unwrap());
+    let new_space = SpaceId(999);
+    restarted.handle(Event::DisplaysChanged(vec![display(
+        MAIN, "Main", new_space,
+    )]));
+    restarted.handle(Event::WindowOpened {
+        window: WindowId(1),
+        space: new_space,
+    });
+    focus(&mut restarted, 1);
+    restarted.restore_snapshot(&snapshot, &identities);
+    restarted.handle(Event::Request(Request::TogglePlacement));
+    assert_eq!(restarted.windows[&WindowId(1)].space, new_space);
+}

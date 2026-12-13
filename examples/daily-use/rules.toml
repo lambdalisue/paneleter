@@ -1,0 +1,13 @@
+# Apply to existing windows with `paneleter rules apply`.
+# Rules use AND matching; the first match wins. Uncomment and edit as needed.
+#
+# [[rules]]
+# app = "Slack"
+# display = "DELL S2725QS"
+# panel = 2
+#
+# [[rules]]
+# bundle_id = "com.apple.Safari"
+# title_contains = "Documentation"
+# display = "DELL U4025QW"
+# panel = 3
