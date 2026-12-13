@@ -37,6 +37,21 @@ cp "$XDG_CONFIG_HOME/paneleter/layouts.toml" "$root/layout.before"
 "$cli" config init
 cmp "$root/layout.before" "$XDG_CONFIG_HOME/paneleter/layouts.toml"
 
+# Signing rejects missing explicit identities rather than silently changing signer.
+if PANELETER_CODESIGN_IDENTITY='Paneleter missing identity for installation test' bash scripts/sign-macos.sh "$app" > "$root/missing-identity.log" 2>&1; then
+  echo 'expected unavailable signing identity to fail' >&2
+  exit 1
+fi
+if PANELETER_CODESIGN_IDENTITY='' bash scripts/sign-macos.sh "$app" > "$root/empty-identity.log" 2>&1; then
+  echo 'expected empty explicit identity to fail' >&2
+  exit 1
+fi
+(
+  unset PANELETER_CODESIGN_IDENTITY
+  APPLE_SIGNING_IDENTITY=- bash scripts/sign-macos.sh "$app" > "$root/apple-identity.log" 2>&1
+)
+/usr/bin/codesign --verify --strict "$app"
+
 # Distinguish the prior signed app from a newly published replacement.
 mkdir -p "$app/Contents/Resources"
 printf 'previous signed app\n' > "$app/Contents/Resources/previous-install.txt"

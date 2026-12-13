@@ -100,8 +100,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 /usr/bin/plutil -lint "$bundle/Contents/Info.plist"
-/usr/bin/codesign --force --sign "${PANELETER_CODESIGN_IDENTITY:--}" "$bundle"
-/usr/bin/codesign --verify --strict "$bundle"
+bash scripts/sign-macos.sh "$bundle"
 if [[ -e "$app_path" || -L "$app_path" ]]; then mv -- "$app_path" "$staging/previous.app"; fi
 publication_started=true
 mv -- "$bundle" "$app_path"

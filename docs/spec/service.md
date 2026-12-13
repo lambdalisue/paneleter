@@ -21,10 +21,11 @@ different login environment.
 Use an installed executable at a persistent path; a temporary build directory
 is not a durable installation. The macOS installation recipe supplies
 `Paneleter.app` and a command-line symlink, while preserving configuration and
-snapshots. Installing the app does not enable login startup by itself. Local installation
-uses ad-hoc signing unless `PANELETER_CODESIGN_IDENTITY` selects an existing
-signing identity. Updating an ad-hoc build can require granting Accessibility
-permission again.
+snapshots. Installing the app does not enable login startup by itself. Local installation reuses the shared release signing identity. See
+[local signing](signing-macos.md) for setup, trust, and explicit identity
+selection. Updating under that same identity preserves the app's designated
+requirement. Switching from ad-hoc signing changes that identity and requires a
+new Accessibility grant; signing never grants that permission automatically.
 
 | Command                 | Behavior                                                                           |
 | ----------------------- | ---------------------------------------------------------------------------------- |

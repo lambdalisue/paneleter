@@ -37,6 +37,7 @@ Release packages are not available yet. On macOS, build and install from source
 inside `nix develop`:
 
 ```sh
+just macos-import-identity  # once, with the shared signing secrets in the environment
 just install-macos
 ~/.local/bin/paneleter config init
 ~/.local/bin/paneleter config check
@@ -49,9 +50,15 @@ Existing configuration is preserved. Add `~/.local/bin` to your `PATH` to use
 in System Settings if needed, then check `paneleter status`.
 
 Use `PANELETER_APP_DIR` and `PANELETER_BIN_DIR` to select other install directories.
-Local builds use ad-hoc signing. Set `PANELETER_CODESIGN_IDENTITY` to an existing
-signing identity to use it instead. macOS may require Accessibility permission
-again after replacing an ad-hoc-signed build.
+Local builds use the existing shared `lambdalisue Release` certificate, the same
+identity used for releases. Set `MACOS_SIGNING_P12` and `MACOS_SIGNING_PASSWORD`
+from the signing secret store before the one-time import; no new certificate is
+created. Existing keychain identities are reused. Other builders can select
+their own existing identity through `PANELETER_CODESIGN_IDENTITY` or
+`APPLE_SIGNING_IDENTITY`. Explicit `PANELETER_CODESIGN_IDENTITY=-` permits
+disposable ad-hoc builds whose updates can require permissions again. Switching
+from an ad-hoc build to a certificate-signed build requires a new Accessibility
+grant. See [macOS signing](docs/spec/signing-macos.md) for details.
 See [desktop service](docs/spec/service.md) for starting, stopping, logs, and
 permission diagnostics.
 

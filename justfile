@@ -37,4 +37,8 @@ install-macos:
 
 # Exercise the signed app installer and interruption rollback only on macOS.
 install-check:
-    @if [[ "$(uname -s)" == Darwin ]]; then bash scripts/check-install-macos.sh; fi
+    @if [[ "$(uname -s)" == Darwin ]]; then bash scripts/check-install-macos.sh && bash scripts/check-import-identity-macos.sh; fi
+
+# Import the shared release identity from MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD.
+macos-import-identity:
+    bash scripts/import-identity-macos.sh
