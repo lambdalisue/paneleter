@@ -64,6 +64,7 @@ impl Session {
         file: LayoutFile,
         mtm: MainThreadMarker,
         indicators: bool,
+        borders: paneleter_core::BorderConfig,
     ) -> Rc<RefCell<Session>> {
         let session = Rc::new_cyclic(|this| {
             RefCell::new(Session {
@@ -80,7 +81,7 @@ impl Session {
                 hotkeys: None,
                 hotkey_file: None,
                 mtm,
-                indicators: indicators.then(|| Indicators::new(mtm)),
+                indicators: indicators.then(|| Indicators::new(mtm, borders.clone())),
                 indicator_timer: None,
                 pending_snapshot: None,
             })
@@ -105,9 +106,11 @@ impl Session {
                 }
             });
             // SAFETY: the timer and its callback stay on the main thread.
-            this.indicator_timer = Some(unsafe {
-                NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block)
-            });
+            if indicators && borders.enabled {
+                this.indicator_timer = Some(unsafe {
+                    NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block)
+                });
+            }
             let weak = Rc::downgrade(&session);
             this.display_watch = DisplayWatch::new(move || {
                 if let Some(session) = weak.upgrade()
@@ -394,7 +397,11 @@ impl Session {
     }
 
     fn sync_indicators(&mut self) {
-        if self.indicators.is_none() {
+        if !self
+            .indicators
+            .as_ref()
+            .is_some_and(Indicators::borders_enabled)
+        {
             return;
         }
         let statuses = self.state.window_statuses();

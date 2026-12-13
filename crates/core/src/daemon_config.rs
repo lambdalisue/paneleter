@@ -3,10 +3,11 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 /// Persistent daemon options. Window-system access belongs to the platform.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DaemonConfig {
     pub activation_key: crate::Modifier,
+    pub borders: crate::BorderConfig,
     pub layouts: Option<PathBuf>,
     pub hotkeys: Option<PathBuf>,
     pub rules: Option<PathBuf>,
@@ -20,6 +21,7 @@ impl Default for DaemonConfig {
     fn default() -> Self {
         Self {
             activation_key: crate::Modifier::Alt,
+            borders: crate::BorderConfig::default(),
             layouts: None,
             hotkeys: None,
             rules: None,
@@ -34,6 +36,7 @@ impl Default for DaemonConfig {
 impl DaemonConfig {
     pub fn validate(&self) -> Result<(), String> {
         crate::snapshot_name(&self.restore)?;
+        self.borders.validate()?;
         if self.activation_key == crate::Modifier::Shift {
             return Err("activation_key must be alt, ctrl, or super".into());
         }

@@ -104,6 +104,7 @@ pub(crate) struct BorderTarget {
 
 pub(crate) struct Indicators {
     borders: BTreeMap<WindowId, ServerBorder>,
+    style: paneleter_core::BorderConfig,
     previous: Vec<BorderTarget>,
     verify_at: Option<Instant>,
     feedback: Overlay,
@@ -113,7 +114,7 @@ pub(crate) struct Indicators {
 }
 
 impl Indicators {
-    pub(crate) fn new(mtm: MainThreadMarker) -> Self {
+    pub(crate) fn new(mtm: MainThreadMarker, style: paneleter_core::BorderConfig) -> Self {
         NSApplication::sharedApplication(mtm)
             .setActivationPolicy(NSApplicationActivationPolicy::Accessory);
         let feedback = Overlay::new(mtm);
@@ -124,6 +125,7 @@ impl Indicators {
         feedback.view.addSubview(&label);
         Self {
             borders: BTreeMap::new(),
+            style,
             previous: Vec::new(),
             verify_at: None,
             feedback,
@@ -135,12 +137,21 @@ impl Indicators {
 
     /// Targets retain the server's front-to-back order. Reordering an unrelated
     /// window must also reorder borders, even when their own frames did not move.
+    pub(crate) fn borders_enabled(&self) -> bool {
+        self.style.enabled
+    }
+
     pub(crate) fn sync(&mut self, targets: Vec<BorderTarget>) {
+        if !self.style.enabled {
+            self.borders.clear();
+            return;
+        }
         self.borders
             .retain(|id, _| targets.iter().any(|target| target.window == *id));
         for target in targets.iter().rev() {
             let radius = window_decoration::corner_radius(target.number).unwrap_or(9.);
-            let Some(style) = outline(target.frame, target.focused, radius) else {
+            let Some(style) = outline(target.frame, target.focused, radius, &self.style) else {
+                self.borders.remove(&target.window);
                 continue;
             };
             let scale = screen_scale(self.mtm, style.frame);
@@ -183,17 +194,16 @@ impl Indicators {
                             std::ptr::null(),
                         )
                     };
-                    CGContext::set_line_width(Some(context), style.halo_width);
-                    CGContext::set_rgb_stroke_color(Some(context), 0.03, 0.05, 0.08, 1.);
-                    CGContext::add_path(Some(context), Some(&path));
-                    CGContext::stroke_path(Some(context));
+                    if style.halo_width > style.line_width {
+                        CGContext::set_line_width(Some(context), style.halo_width);
+                        let [r, g, b, a] = style.contrast_color.rgba(style.opacity);
+                        CGContext::set_rgb_stroke_color(Some(context), r, g, b, a);
+                        CGContext::add_path(Some(context), Some(&path));
+                        CGContext::stroke_path(Some(context));
+                    }
                     CGContext::set_line_width(Some(context), style.line_width);
-                    let (r, g, b) = if style.focused {
-                        (0., 0.65, 1.)
-                    } else {
-                        (1., 0.62, 0.08)
-                    };
-                    CGContext::set_rgb_stroke_color(Some(context), r, g, b, 1.);
+                    let [r, g, b, a] = style.color.rgba(style.opacity);
+                    CGContext::set_rgb_stroke_color(Some(context), r, g, b, a);
                     CGContext::add_path(Some(context), Some(&path));
                     CGContext::stroke_path(Some(context));
                 }

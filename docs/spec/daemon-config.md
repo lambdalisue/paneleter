@@ -31,6 +31,12 @@ drag placement independently of whether a hotkey file exists. Bindings refer
 to it as `mod`; see [panel interaction](interaction.md). Invalid resolved
 bindings or collisions are configuration errors.
 
+An optional `borders` table enables or disables placement borders and controls
+focused and unfocused colors and widths,
+contrast edges, opacity, offset, and corner geometry. Its format and defaults
+are defined in [placement indicators](placement-indicators.md). It affects
+placement borders, independently of activation-key panel discovery.
+
 `indicators` and `apply_rules` are booleans. `restore` is `latest`, `none`, or a
 valid snapshot name. `autosave_seconds` is an integer from 0 to 86400; zero
 disables periodic saving. Defaults are shown above. Unknown settings and invalid

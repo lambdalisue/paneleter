@@ -70,7 +70,7 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
     listener
         .set_nonblocking(true)
         .map_err(|error| format!("cannot listen on {}: {error}", socket.display()))?;
-    let session = Session::start(file, mtm, options.indicators);
+    let session = Session::start(file, mtm, options.indicators, options.borders.clone());
     let mut rule_reload = Reload::default();
     if let Some(path) = &options.rules {
         let read = match std::fs::read_to_string(path) {

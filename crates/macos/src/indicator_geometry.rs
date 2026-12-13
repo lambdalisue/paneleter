@@ -1,4 +1,4 @@
-use paneleter_core::Rect;
+use paneleter_core::{BorderColor, BorderConfig, Rect};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Outline {
@@ -7,36 +7,67 @@ pub(crate) struct Outline {
     pub line_width: f64,
     pub path_inset: f64,
     pub halo_width: f64,
-    pub focused: bool,
+    pub color: BorderColor,
+    pub contrast_color: BorderColor,
+    pub opacity: f64,
 }
 
-pub(crate) fn outline(window: Rect, focused: bool, native_radius: f64) -> Option<Outline> {
+pub(crate) fn outline(
+    window: Rect,
+    focused: bool,
+    native_radius: f64,
+    config: &BorderConfig,
+) -> Option<Outline> {
+    config.validate().ok()?;
+    let line_width = if focused {
+        config.focused_width
+    } else {
+        config.unfocused_width
+    };
+    if !config.enabled || line_width == 0. || config.opacity == 0. {
+        return None;
+    }
+    let padding = (config.offset
+        + config.focused_width.max(config.unfocused_width)
+        + config.contrast_width
+        + 1.)
+        .ceil() as i32;
     if window.w <= 0 || window.h <= 0 {
         return None;
     }
     let frame = Rect {
-        x: window.x.saturating_sub(8),
-        y: window.y.saturating_sub(8),
-        w: window.w.saturating_add(16),
-        h: window.h.saturating_add(16),
+        x: window.x.saturating_sub(padding),
+        y: window.y.saturating_sub(padding),
+        w: window.w.saturating_add(2 * padding),
+        h: window.h.saturating_add(2 * padding),
     };
-    let line_width = if focused { 6. } else { 4. };
-    let radius = native_radius
+    let radius = config
+        .corner_radius
+        .resolve(native_radius)
         .max(0.)
         .min(f64::from(window.w.min(window.h)) / 2.);
     Some(Outline {
         frame,
-        corner_radius: radius + line_width / 2.,
+        corner_radius: radius + config.offset + line_width / 2.,
         line_width,
-        path_inset: 8. - line_width / 2.,
-        halo_width: line_width + 2.,
-        focused,
+        path_inset: f64::from(padding) - config.offset - line_width / 2.,
+        halo_width: line_width + 2. * config.contrast_width,
+        color: if focused {
+            config.focused_color
+        } else {
+            config.unfocused_color
+        },
+        contrast_color: config.contrast_color,
+        opacity: config.opacity,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn outline(window: Rect, focused: bool, radius: f64) -> Option<Outline> {
+        super::outline(window, focused, radius, &BorderConfig::default())
+    }
     use paneleter_core::Rect;
 
     #[test]
@@ -166,5 +197,61 @@ mod surface_tests {
         ));
         assert!(surface_size_changed(old, Rect { w: 1200, ..old }, 1., 1.));
         assert!(surface_size_changed(old, old, 1., 2.));
+    }
+}
+
+#[cfg(test)]
+mod configurable_tests {
+    use super::*;
+    use paneleter_core::DaemonConfig;
+
+    #[test]
+    fn custom_width_offset_and_radius_preserve_the_window_corner_center() {
+        let config: DaemonConfig = r##"
+[borders]
+focused_color="#12345680"
+focused_width=12.5
+contrast_width=3.0
+offset=4.0
+corner_radius=16.0
+opacity=0.5
+"##
+        .parse()
+        .unwrap();
+        let window = Rect {
+            x: 100,
+            y: 200,
+            w: 600,
+            h: 400,
+        };
+        let style = outline(window, true, 9., &config.borders).unwrap();
+        assert_eq!(style.line_width, 12.5);
+        assert_eq!(style.halo_width, 18.5);
+        assert_eq!(style.color.components(), [0x12, 0x34, 0x56, 0x80]);
+        assert_eq!(style.opacity, 0.5);
+        let corner = f64::from(style.frame.x) + style.path_inset + style.corner_radius;
+        assert_eq!(corner, f64::from(window.x) + 16.);
+        assert!(style.path_inset >= style.halo_width / 2. + 1.);
+    }
+
+    #[test]
+    fn zero_width_hides_only_its_focus_state_and_opacity_hides_both() {
+        let config: DaemonConfig = "[borders]\nunfocused_width=0".parse().unwrap();
+        let window = Rect {
+            x: 0,
+            y: 0,
+            w: 600,
+            h: 400,
+        };
+        assert!(outline(window, false, 9., &config.borders).is_none());
+        assert!(outline(window, true, 9., &config.borders).is_some());
+        let invisible = DaemonConfig {
+            borders: paneleter_core::BorderConfig {
+                opacity: 0.,
+                ..config.borders
+            },
+            ..Default::default()
+        };
+        assert!(outline(window, true, 9., &invisible.borders).is_none());
     }
 }
