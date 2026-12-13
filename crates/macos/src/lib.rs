@@ -33,6 +33,8 @@ mod session;
 #[cfg(target_os = "macos")]
 mod spaces;
 #[cfg(target_os = "macos")]
+mod window_decoration;
+#[cfg(target_os = "macos")]
 mod window_info;
 
 #[cfg(target_os = "macos")]

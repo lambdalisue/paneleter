@@ -14,10 +14,11 @@ use objc2_core_graphics::{CGDisplayBounds, CGMainDisplayID};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSTimer};
 use paneleter_core::{Rect, WindowId};
 
-use crate::indicator_geometry::outline;
+use crate::indicator_geometry::{Outline, outline};
+use crate::window_decoration;
 
 struct ViewState {
-    focused: Cell<bool>,
+    outline: Cell<Option<Outline>>,
     toast: bool,
 }
 
@@ -36,13 +37,12 @@ define_class!(
                 NSColor::windowBackgroundColor().colorWithAlphaComponent(0.96).setFill();
                 NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(bounds, 14., 14.).fill();
             } else {
-                let focused = self.ivars().focused.get();
-                let frame = Rect { x: 0, y: 0, w: (bounds.size.width - 4.).round() as i32, h: (bounds.size.height - 4.).round() as i32 };
-                if let Some(style) = outline(frame, focused) {
-                    let rect = NSRect::new(NSPoint::new(1., 1.), NSSize::new(bounds.size.width - 2., bounds.size.height - 2.));
+                if let Some(style) = self.ivars().outline.get() {
+                    let inset = style.path_inset;
+                    let rect = NSRect::new(NSPoint::new(inset, inset), NSSize::new(bounds.size.width - 2. * inset, bounds.size.height - 2. * inset));
                     let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect, style.corner_radius, style.corner_radius);
                     path.setLineWidth(style.line_width);
-                    NSColor::controlAccentColor().colorWithAlphaComponent(if focused { 1. } else { 0.5 }).setStroke();
+                    NSColor::controlAccentColor().setStroke();
                     path.stroke();
                 }
             }
@@ -53,7 +53,7 @@ define_class!(
 impl IndicatorView {
     fn new(mtm: MainThreadMarker, toast: bool) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(ViewState {
-            focused: Cell::new(false),
+            outline: Cell::new(None),
             toast,
         });
         // SAFETY: NSView's designated initializer and its argument have this signature.
@@ -152,24 +152,57 @@ impl Indicators {
         self.borders
             .retain(|id, _| targets.iter().any(|target| target.window == *id));
         for target in targets.iter().rev() {
-            let Some(style) = outline(target.frame, target.focused) else {
+            let radius = window_decoration::corner_radius(target.number).unwrap_or(9.);
+            let Some(style) = outline(target.frame, target.focused, radius) else {
                 continue;
             };
             let overlay = self
                 .borders
                 .entry(target.window)
                 .or_insert_with(|| Overlay::new(self.mtm, false));
-            if !self.previous.contains(target) {
-                overlay.view.ivars().focused.set(target.focused);
+            if !self.previous.contains(target) || overlay.view.ivars().outline.get() != Some(style)
+            {
+                tracing::debug!(window = ?target.window, radius, focused = target.focused, "updated placement border geometry");
+                overlay.view.ivars().outline.set(Some(style));
                 overlay.panel.setLevel(target.level as isize);
                 overlay
                     .panel
                     .setFrame_display(appkit_frame(style.frame), true);
                 overlay.view.setNeedsDisplay(true);
             }
-            overlay
-                .panel
-                .orderWindow_relativeTo(NSWindowOrderingMode::Above, target.number as isize);
+            // AppKit can keep an inactive application's panel behind its
+            // entire application group. Order our own window directly so
+            // inactive targets retain a visible border as well.
+            // AppKit must first publish the backing surface; a server-only
+            // order does not make a newly created NSPanel visible.
+            if !overlay.panel.isVisible() {
+                overlay.panel.orderFrontRegardless();
+            }
+            if !window_decoration::order_above(overlay.panel.windowNumber() as u32, target.number) {
+                overlay
+                    .panel
+                    .orderWindow_relativeTo(NSWindowOrderingMode::Above, target.number as isize);
+            }
+        }
+        if self.previous != targets {
+            tracing::debug!(?targets, "synchronized placement borders");
+            if tracing::enabled!(tracing::Level::DEBUG) {
+                let server = crate::window_info::on_screen_windows();
+                for target in &targets {
+                    if let Some(overlay) = self.borders.get(&target.window) {
+                        let number = overlay.panel.windowNumber() as u32;
+                        let border_index = server.iter().position(|window| window.number == number);
+                        let target_index = server
+                            .iter()
+                            .position(|window| window.number == target.number);
+                        tracing::debug!(
+                            window = ?target.window, focused = target.focused,
+                            ?border_index, ?target_index,
+                            "observed placement border stacking"
+                        );
+                    }
+                }
+            }
         }
         self.previous = targets;
     }
