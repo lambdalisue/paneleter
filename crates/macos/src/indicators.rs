@@ -41,8 +41,16 @@ define_class!(
                     let inset = style.path_inset;
                     let rect = NSRect::new(NSPoint::new(inset, inset), NSSize::new(bounds.size.width - 2. * inset, bounds.size.height - 2. * inset));
                     let path = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(rect, style.corner_radius, style.corner_radius);
+                    path.setLineWidth(style.halo_width);
+                    NSColor::colorWithSRGBRed_green_blue_alpha(0.03, 0.05, 0.08, 1.).setStroke();
+                    path.stroke();
                     path.setLineWidth(style.line_width);
-                    NSColor::controlAccentColor().setStroke();
+                    let color = if style.focused {
+                        NSColor::colorWithSRGBRed_green_blue_alpha(0., 0.65, 1., 1.)
+                    } else {
+                        NSColor::colorWithSRGBRed_green_blue_alpha(1., 0.62, 0.08, 1.)
+                    };
+                    color.setStroke();
                     path.stroke();
                 }
             }

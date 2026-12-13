@@ -6,6 +6,8 @@ pub(crate) struct Outline {
     pub corner_radius: f64,
     pub line_width: f64,
     pub path_inset: f64,
+    pub halo_width: f64,
+    pub focused: bool,
 }
 
 pub(crate) fn outline(window: Rect, focused: bool, native_radius: f64) -> Option<Outline> {
@@ -13,12 +15,12 @@ pub(crate) fn outline(window: Rect, focused: bool, native_radius: f64) -> Option
         return None;
     }
     let frame = Rect {
-        x: window.x.saturating_sub(3),
-        y: window.y.saturating_sub(3),
-        w: window.w.saturating_add(6),
-        h: window.h.saturating_add(6),
+        x: window.x.saturating_sub(8),
+        y: window.y.saturating_sub(8),
+        w: window.w.saturating_add(16),
+        h: window.h.saturating_add(16),
     };
-    let line_width = if focused { 3. } else { 2. };
+    let line_width = if focused { 6. } else { 4. };
     let radius = native_radius
         .max(0.)
         .min(f64::from(window.w.min(window.h)) / 2.);
@@ -26,7 +28,9 @@ pub(crate) fn outline(window: Rect, focused: bool, native_radius: f64) -> Option
         frame,
         corner_radius: radius + line_width / 2.,
         line_width,
-        path_inset: 3. - line_width / 2.,
+        path_inset: 8. - line_width / 2.,
+        halo_width: line_width + 2.,
+        focused,
     })
 }
 
@@ -34,6 +38,26 @@ pub(crate) fn outline(window: Rect, focused: bool, native_radius: f64) -> Option
 mod tests {
     use super::*;
     use paneleter_core::Rect;
+
+    #[test]
+    fn inactive_borders_are_prominent_and_the_contrast_edge_is_not_clipped() {
+        for focused in [false, true] {
+            let style = outline(
+                Rect {
+                    x: 0,
+                    y: 0,
+                    w: 800,
+                    h: 600,
+                },
+                focused,
+                16.,
+            )
+            .unwrap();
+            assert!(style.line_width >= 4.);
+            assert!(style.halo_width > style.line_width);
+            assert!(style.path_inset >= style.halo_width / 2. + 1.);
+        }
+    }
 
     #[test]
     fn the_stroke_follows_the_native_corner_at_either_focus_strength() {
@@ -48,7 +72,7 @@ mod tests {
             let corner_x = f64::from(border.frame.x) + border.path_inset + border.corner_radius;
             assert_eq!(corner_x, f64::from(window.x) + 9.);
             assert_eq!(border.corner_radius - border.line_width / 2., 9.);
-            assert_eq!(border.path_inset + border.line_width / 2., 3.);
+            assert_eq!(border.path_inset + border.line_width / 2., 8.);
         }
     }
 
