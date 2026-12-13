@@ -1,74 +1,50 @@
-# Placement rules and snapshots
+# Placement recovery
 
-A rule set describes display layouts and matching windows' destinations.
-A snapshot is a rule set captured from the current desktop: it records precise
-window selectors, display layouts, stack order, and original free-window frames.
-Handwritten and captured rules use the same data model and application process.
+A snapshot records the current display layouts, panel assignments, stack order,
+and original free-window frames. It is a machine-generated collection of precise
+placement rules. Snapshot files and handwritten rule files remain separate;
+both are converted into the common rule model defined in
+[placement rules](rules.md) and use the same application process.
 
-The daemon captures the latest rules every two seconds and applies them at
-startup by default. A named snapshot or no startup application can be selected.
-Capturing and applying named rule sets is also available while the daemon runs.
+The daemon periodically saves the latest snapshot and applies it at startup by
+default. A named snapshot or no startup recovery can be selected instead.
+Saving and applying named snapshots is also available while the daemon runs.
 
-Applying a rule set acts on windows that already exist. It does not launch
-applications, change focus, or switch Spaces. Rules run in file order; the first
-matching rule supplies a window's destination. All specified match fields must
-match. Unmatched windows retain their assignments. Display layout rules use the
-same panel remapping as an interactive layout change.
-
-Precise identity selectors prefer the same application's native window ID and
-process. If those are unavailable, an unambiguous application/title match may
-identify the window. Ambiguous windows and unavailable destinations are skipped.
+Recovery acts on windows that already exist. It does not launch applications,
+change focus, or switch Spaces. Unavailable or ambiguous targets are skipped.
+Unmatched windows retain their assignments, subject to the normal effects of
+layout changes, gravity, and stacking described by the rule specification.
 The saved original frame lets toggling placement release a recovered window.
 
-## Commands and storage
+The identity policy for matching a saved window after its application has
+restarted is outside this specification. Recording metadata does not by itself
+make that metadata a matching condition or authorize a relaxed match.
 
-- `paneleter rules capture NAME` captures a named rule set.
-- `paneleter rules apply --snapshot NAME` applies it; `latest` selects autosave.
-- `paneleter rules apply` reads and applies the configured rules file.
-- `snapshot save NAME` and `snapshot restore NAME` are compatibility commands
-  for capturing and applying the same rule sets.
-- `daemon --restore latest|none|NAME` selects startup application (default: latest).
-- `daemon --snapshot-dir PATH` changes captured-rule storage.
-- `daemon --rules PATH` changes the configured rule set (TOML or JSON).
-- `daemon --apply-rules` applies configured rules after startup recovery.
-- `daemon --autosave-seconds N` changes capture interval (default: 2; 0 disables).
+## Commands and files
 
-Captured rule sets use versioned JSON in `$XDG_STATE_HOME/paneleter/snapshots`,
-or `~/.local/state/paneleter/snapshots` when unset. Named rule sets are separate
-from periodically replaced `latest.json`. Writes replace the complete file
-atomically. An invalid source is reported and is not silently overwritten at
+- `paneleter snapshot save NAME` saves a named snapshot.
+- `paneleter snapshot restore NAME` applies it; `latest` selects the autosave.
+- `paneleter rules apply` reads and applies the configured handwritten rules.
+- `daemon --restore latest|none|NAME` selects startup recovery (default: latest).
+- `daemon --snapshot-dir PATH` changes snapshot storage.
+- `daemon --rules PATH` changes the handwritten rule file.
+- `daemon --apply-rules` applies handwritten rules after startup recovery.
+- `daemon --autosave-seconds N` changes the save interval (default: 2; 0 disables).
+
+When both sources are requested at startup, the snapshot is applied first and
+the handwritten rules second. An explicitly selected later source can override
+a placement made by an earlier source. Each source is a separate application;
+the second observes the result of the first. Applying a source does not edit
+that source file.
+
+Snapshots are versioned JSON records intended for machine use. They live in
+`$XDG_STATE_HOME/paneleter/snapshots`, or
+`~/.local/state/paneleter/snapshots` when unset. Named snapshots are separate
+from the periodically replaced `latest.json`. Writes replace the complete file
+atomically. An invalid snapshot is reported and is not silently overwritten at
 startup. A missing latest file starts an empty session; an explicitly named
 missing file is an error. Names use ASCII letters, digits, `_`, and `-`.
-The original version-1 snapshot format is upgraded when read.
 
-## Rule format
-
-Rule sets accept TOML and JSON with the same fields. The configured file defaults
-to `rules.toml` beside the layout and hotkey files. For example:
-
-```toml
-[[displays]]
-name = "DELL U4025QW"
-layout = "wide-3x2"
-
-[[rules]]
-app = "Slack"
-display = "DELL S2725QS"
-panel = 2
-
-[[rules]]
-bundle_id = "com.apple.Safari"
-title_contains = "Documentation"
-display = "DELL U4025QW"
-panel = 3
-```
-
-`app`, `bundle_id`, and `title` match exactly; `title_contains` matches a substring.
-`identity` adds a precise window selector containing `app`, optional `bundle_id`,
-`pid`, optional native `number`, and `title`. Captured rules use this selector.
-At least one match field is required. `display` names the system display and
-`panel` is a positive panel number. Unknown fields are errors.
-
-Rules may also carry captured `space`, `raised`, `placed`, and `restore` metadata
-for the original Space, stack order, and free frame. Layout and placement remain
-rules regardless of whether they were handwritten or captured.
+Handwritten rules default to `rules.toml` beside the layout and hotkey files.
+Their format is defined in [placement rules](rules.md). No additional rule
+capture command or snapshot-specific rule-application command is required.
