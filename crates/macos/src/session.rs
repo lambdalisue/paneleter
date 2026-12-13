@@ -201,14 +201,7 @@ impl Session {
     }
 
     pub fn restore_snapshot(&mut self, snapshot: &paneleter_core::Snapshot) -> (usize, usize) {
-        let outcome = self
-            .state
-            .restore_snapshot(snapshot, &self.window_identities());
-        for effect in outcome.effects {
-            self.apply(effect);
-        }
-        self.sync_indicators();
-        (outcome.applied, outcome.skipped)
+        self.apply_rules(snapshot)
     }
 
     pub fn apply_rules(&mut self, rules: &paneleter_core::RulesFile) -> (usize, usize) {

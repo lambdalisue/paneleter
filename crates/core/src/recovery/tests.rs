@@ -74,11 +74,12 @@ panel = 1
 "#
     .parse()
     .unwrap();
-    assert_eq!(
-        rules.destination(&identity(1, "document")).unwrap().panel,
-        2
-    );
-    assert_eq!(rules.destination(&identity(1, "other")).unwrap().panel, 1);
+    let panel = |title| {
+        let matches = rules.assignments(&[(WindowId(1), identity(1, title))]);
+        rules.rules[matches[0].0].panel
+    };
+    assert_eq!(panel("document"), 2);
+    assert_eq!(panel("other"), 1);
 }
 
 #[test]
@@ -95,4 +96,36 @@ fn a_misspelled_or_empty_selector_cannot_match_every_window() {
 #[test]
 fn unsupported_snapshot_versions_are_rejected() {
     assert!(r#"{"version":99,"displays":[],"windows":[]}"#.parse::<Snapshot>().is_err());
+}
+
+#[test]
+fn handwritten_rules_can_use_the_same_precise_identity_as_a_snapshot() {
+    let rules: RulesFile = r#"
+[[rules]]
+display = "Main"
+panel = 2
+[rules.identity]
+app = "Editor"
+pid = 42
+number = 10
+title = "document"
+"#
+    .parse()
+    .unwrap();
+    let live = vec![
+        (WindowId(1), identity(10, "changed title")),
+        (WindowId(2), identity(11, "other")),
+    ];
+    assert_eq!(rules.assignments(&live), vec![(0, WindowId(1))]);
+}
+
+#[test]
+fn old_snapshots_upgrade_into_serializable_rule_sets() {
+    let text = r#"{"version":1,"displays":[{"name":"Main","layout":"two"}],"windows":[{"identity":{"app":"Editor","bundle_id":null,"pid":42,"number":10,"title":"document"},"display":"Main","space":10,"panel":2,"raised":4,"placed":3,"restore":null}]}"#;
+    let rules: RulesFile = text.parse().unwrap();
+    assert!(rules.rules[0].identity.is_some());
+    assert_eq!(rules.rules[0].space, Some(10));
+    let encoded = rules.to_json().unwrap();
+    assert!(!encoded.contains("\"windows\""));
+    assert_eq!(encoded.parse::<RulesFile>().unwrap(), rules);
 }

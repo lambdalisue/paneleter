@@ -1631,7 +1631,7 @@ mod recovery_replacement {
     use crate::WindowIdentity;
 
     #[test]
-    fn restoring_a_snapshot_releases_later_assignments_in_place() {
+    fn applying_captured_rules_keeps_unmatched_assignments() {
         let mut state = state();
         let identities = vec![(
             WindowId(1),
@@ -1647,7 +1647,7 @@ mod recovery_replacement {
         let snapshot = state.snapshot(&identities);
         placed(&mut state, 2, "3");
         state.restore_snapshot(&snapshot, &identities);
-        assert_eq!(state.windows[&WindowId(2)].panel, None);
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(2));
         assert_eq!(state.windows[&WindowId(1)].panel, Some(0));
     }
 
@@ -1709,4 +1709,29 @@ fn recovery_adapts_original_frame_space_to_a_new_login() {
     restarted.restore_snapshot(&snapshot, &identities);
     restarted.handle(Event::Request(Request::TogglePlacement));
     assert_eq!(restarted.windows[&WindowId(1)].space, new_space);
+}
+
+#[test]
+fn captured_snapshots_apply_as_ordinary_rule_sets() {
+    let mut original = state();
+    placed(&mut original, 1, "2");
+    let identity = crate::WindowIdentity {
+        app: "Editor".into(),
+        bundle_id: None,
+        pid: 1,
+        number: Some(1),
+        title: "doc".into(),
+    };
+    let identities = vec![(WindowId(1), identity)];
+    let captured = original.snapshot(&identities);
+    let rules: crate::RulesFile = captured.to_json().unwrap().parse().unwrap();
+    let mut a = state();
+    let mut b = state();
+    open(&mut a, 1);
+    open(&mut b, 1);
+    let applied = a.apply_rules(&rules, &identities);
+    let restored = b.restore_snapshot(&captured, &identities);
+    assert_eq!(applied.applied, 1);
+    assert_eq!(applied.effects, restored.effects);
+    assert_eq!(a.snapshot(&identities), b.snapshot(&identities));
 }

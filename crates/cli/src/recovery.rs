@@ -64,10 +64,7 @@ impl Recovery {
         let snapshot = self.session.borrow().snapshot();
         if self.last_saved.as_ref() != Some(&snapshot) {
             self.store.save("latest", &snapshot)?;
-            tracing::debug!(
-                windows = snapshot.windows.len(),
-                "autosaved latest snapshot"
-            );
+            tracing::debug!(windows = snapshot.rules.len(), "autosaved latest snapshot");
             self.last_saved = Some(snapshot);
         }
         Ok(())

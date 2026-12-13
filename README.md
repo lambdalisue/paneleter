@@ -39,19 +39,19 @@ Not released yet.
 ## Usage
 
 The daemon restores the latest saved layouts and placements by default and
-updates the snapshot every two seconds. Recovery does not launch applications.
+captures precise placement rules every two seconds. Recovery does not launch applications.
 
 ```sh
 paneleter daemon                        # restore latest
 paneleter daemon --restore none         # start without recovery
-paneleter snapshot save work            # save the current arrangement
-paneleter snapshot restore work         # restore existing windows
+paneleter rules capture work            # capture precise placement rules
+paneleter rules apply --snapshot work   # apply the captured rules
 paneleter daemon --restore work         # use a named snapshot at startup
 paneleter rules apply                   # arrange windows matching rules.toml
 ```
 
 See [placement recovery](docs/spec/recovery.md) for matching rules, storage,
-and startup options. Snapshots are machine-managed JSON files.
+and startup options. Snapshots are machine-generated JSON rule sets.
 
 ## Development
 
