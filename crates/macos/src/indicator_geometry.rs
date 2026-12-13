@@ -138,3 +138,33 @@ mod tests {
         assert!(border.corner_radius <= f64::from(border.frame.h) / 2.);
     }
 }
+
+pub(crate) fn surface_size_changed(old: Rect, new: Rect, old_scale: f64, new_scale: f64) -> bool {
+    old.w != new.w || old.h != new.h || old_scale != new_scale
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+    #[test]
+    fn moving_keeps_the_surface_but_resizing_and_display_scale_recreate_it() {
+        let old = Rect {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 600,
+        };
+        assert!(!surface_size_changed(
+            old,
+            Rect {
+                x: 120,
+                y: 40,
+                ..old
+            },
+            1.,
+            1.
+        ));
+        assert!(surface_size_changed(old, Rect { w: 1200, ..old }, 1., 1.));
+        assert!(surface_size_changed(old, old, 1., 2.));
+    }
+}

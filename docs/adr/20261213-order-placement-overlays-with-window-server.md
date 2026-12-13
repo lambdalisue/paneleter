@@ -1,6 +1,6 @@
 # Order placement overlays through the window server
 
-Status: Accepted
+Status: Superseded by [Give placement outlines independent window-server surfaces](20261213-isolate-placement-outline-ordering.md)
 
 ## Decision
 

@@ -1,7 +1,9 @@
-use objc2_core_foundation::{CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType};
+use objc2_core_foundation::{
+    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
+};
 use objc2_core_graphics::{
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds,
-    kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName,
+    kCGWindowIsOnscreen, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName,
 };
 use paneleter_core::Rect;
 
@@ -9,13 +11,16 @@ pub(crate) struct OnScreenWindow {
     pub number: u32,
     pub owner: String,
     pub layer: i64,
+    pub onscreen: bool,
     pub frame: Rect,
 }
 
 pub(crate) fn on_screen_windows() -> Vec<OnScreenWindow> {
-    let Some(windows) =
-        CGWindowListCopyWindowInfo(CGWindowListOption::OptionOnScreenOnly, kCGNullWindowID)
-    else {
+    windows(CGWindowListOption::OptionOnScreenOnly)
+}
+
+fn windows(options: CGWindowListOption) -> Vec<OnScreenWindow> {
+    let Some(windows) = CGWindowListCopyWindowInfo(options, kCGNullWindowID) else {
         return Vec::new();
     };
     // SAFETY: window information is an array of Core Foundation objects.
@@ -54,6 +59,10 @@ pub(crate) fn on_screen_windows() -> Vec<OnScreenWindow> {
                 number,
                 owner,
                 layer,
+                onscreen: window
+                    .get(unsafe { kCGWindowIsOnscreen })
+                    .and_then(|value| value.downcast::<CFBoolean>().ok())
+                    .is_some_and(|value| value.value()),
                 frame: Rect {
                     x: number_at("X")?.round() as i32,
                     y: number_at("Y")?.round() as i32,

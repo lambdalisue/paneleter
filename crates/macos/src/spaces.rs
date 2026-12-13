@@ -146,8 +146,11 @@ pub(crate) fn window_number(window: &Window) -> Option<u32> {
 }
 
 pub fn window_spaces(window: &Window) -> Option<Vec<u64>> {
+    spaces_for_number(window_number(window)?)
+}
+
+pub(crate) fn spaces_for_number(id: u32) -> Option<Vec<u64>> {
     let private = private()?;
-    let id = window_number(window)?;
     let ids = CFArray::from_retained_objects(&[CFNumber::new_i64(id.into())]);
     let connection = unsafe { (private.main_connection)() };
     let spaces = unsafe {

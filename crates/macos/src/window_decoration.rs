@@ -1,4 +1,4 @@
-//! Window-server decoration metadata and ordering of paneleter's own overlays.
+//! Window-server decoration metadata for placement outlines.
 
 use std::ffi::{CStr, c_void};
 use std::ptr::NonNull;
@@ -7,11 +7,6 @@ use std::sync::OnceLock;
 use objc2_core_foundation::{CFArray, CFNumber, CFRetained, CFType};
 
 type MainConnection = unsafe extern "C" fn() -> i32;
-type CreateTransaction = unsafe extern "C" fn(i32) -> *const CFType;
-type OrderWindow = unsafe extern "C" fn(*const CFType, u32, i32, u32) -> i32;
-type CommitTransaction = unsafe extern "C" fn(*const CFType, i32) -> i32;
-type GetSublevel = unsafe extern "C" fn(i32, u32) -> i32;
-type SetSublevel = unsafe extern "C" fn(*const CFType, u32, i32) -> i32;
 type QueryWindows = unsafe extern "C" fn(i32, *const CFArray, u32) -> *const CFType;
 type CopyWindows = unsafe extern "C" fn(*const CFType) -> *const CFType;
 type Advance = unsafe extern "C" fn(*const CFType) -> bool;
@@ -19,16 +14,7 @@ type CopyRadii = unsafe extern "C" fn(*const CFType) -> *const CFArray;
 
 struct Native {
     connection: MainConnection,
-    ordering: Option<Ordering>,
     radii: Option<Radii>,
-}
-
-struct Ordering {
-    create: CreateTransaction,
-    order: OrderWindow,
-    commit: CommitTransaction,
-    get_sublevel: GetSublevel,
-    set_sublevel: SetSublevel,
 }
 
 struct Radii {
@@ -54,25 +40,6 @@ fn native() -> Option<&'static Native> {
                     connection: std::mem::transmute::<*mut c_void, MainConnection>(symbol(
                         c"CGSMainConnectionID",
                     )?),
-                    ordering: (|| {
-                        Some(Ordering {
-                            create: std::mem::transmute::<*mut c_void, CreateTransaction>(symbol(
-                                c"SLSTransactionCreate",
-                            )?),
-                            order: std::mem::transmute::<*mut c_void, OrderWindow>(symbol(
-                                c"SLSTransactionOrderWindow",
-                            )?),
-                            commit: std::mem::transmute::<*mut c_void, CommitTransaction>(symbol(
-                                c"SLSTransactionCommit",
-                            )?),
-                            get_sublevel: std::mem::transmute::<*mut c_void, GetSublevel>(symbol(
-                                c"SLSGetWindowSubLevel",
-                            )?),
-                            set_sublevel: std::mem::transmute::<*mut c_void, SetSublevel>(symbol(
-                                c"SLSTransactionSetWindowSubLevel",
-                            )?),
-                        })
-                    })(),
                     radii: (|| {
                         Some(Radii {
                             query: std::mem::transmute::<*mut c_void, QueryWindows>(symbol(
@@ -95,37 +62,6 @@ fn native() -> Option<&'static Native> {
         .as_ref()
 }
 
-/// Orders only our overlay, without AppKit's application-group ordering.
-pub(crate) fn order_above(overlay: u32, target: u32) -> bool {
-    let Some(native) = native() else { return false };
-    let Some(ordering) = &native.ordering else {
-        return false;
-    };
-    // SAFETY: the connection function has no arguments and returns our connection.
-    ordering.submit(unsafe { (native.connection)() }, overlay, target)
-}
-
-impl Ordering {
-    fn submit(&self, connection: i32, overlay: u32, target: u32) -> bool {
-        // SAFETY: IDs name existing server windows. The transaction changes only
-        // our overlay, copying the target's sublevel before ordering above it.
-        unsafe {
-            let Some(transaction) = NonNull::new((self.create)(connection).cast_mut()) else {
-                return false;
-            };
-            let transaction = CFRetained::from_raw(transaction);
-            let sublevel = (self.get_sublevel)(connection, target);
-            // These private commands do not provide reliable CGError results.
-            // Treating their return registers as status re-enters AppKit's
-            // application ordering and hides inactive borders again.
-            (self.set_sublevel)(&*transaction, overlay, sublevel);
-            (self.order)(&*transaction, overlay, 1, target);
-            (self.commit)(&*transaction, 0);
-        }
-        true
-    }
-}
-
 pub(crate) fn corner_radius(window: u32) -> Option<f64> {
     let native = native()?;
     let radii = native.radii.as_ref()?;
@@ -143,51 +79,5 @@ pub(crate) fn corner_radius(window: u32) -> Option<f64> {
         let values: CFRetained<CFArray<CFType>> = CFRetained::cast_unchecked(values);
         let radius = values.get(0)?.downcast::<CFNumber>().ok()?.as_f64()?;
         (radius.is_finite() && radius > 0.).then_some(radius)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    unsafe extern "C" fn create(_: i32) -> *const CFType {
-        CFRetained::into_raw(CFNumber::new_i64(1))
-            .cast::<CFType>()
-            .as_ptr()
-    }
-    unsafe extern "C" fn unavailable(_: i32) -> *const CFType {
-        std::ptr::null()
-    }
-    unsafe extern "C" fn sublevel(_: i32, _: u32) -> i32 {
-        0
-    }
-    unsafe extern "C" fn set(_: *const CFType, _: u32, _: i32) -> i32 {
-        123456
-    }
-    unsafe extern "C" fn order(_: *const CFType, _: u32, _: i32, _: u32) -> i32 {
-        234567
-    }
-    unsafe extern "C" fn commit(_: *const CFType, _: i32) -> i32 {
-        345678
-    }
-
-    fn ordering(create: CreateTransaction) -> Ordering {
-        Ordering {
-            create,
-            get_sublevel: sublevel,
-            set_sublevel: set,
-            order,
-            commit,
-        }
-    }
-
-    #[test]
-    fn submitted_commands_do_not_trigger_appkit_fallback_from_return_registers() {
-        assert!(ordering(create).submit(1, 10, 20));
-    }
-
-    #[test]
-    fn an_unavailable_transaction_uses_the_fallback() {
-        assert!(!ordering(unavailable).submit(1, 10, 20));
     }
 }

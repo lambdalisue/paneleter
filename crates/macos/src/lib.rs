@@ -58,3 +58,6 @@ pub use session::*;
 pub use space_key::*;
 #[cfg(target_os = "macos")]
 pub use spaces::window_spaces;
+
+#[cfg(target_os = "macos")]
+mod server_border;
