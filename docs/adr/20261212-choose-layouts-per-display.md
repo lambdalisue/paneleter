@@ -1,6 +1,6 @@
 # Choose layouts per display
 
-Status: Accepted
+Status: Superseded by [Assign display layout families through rules](20261212-assign-display-layout-families-through-rules.md)
 
 ## Context
 

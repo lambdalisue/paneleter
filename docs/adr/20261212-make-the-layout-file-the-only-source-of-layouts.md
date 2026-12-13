@@ -1,6 +1,6 @@
 # Make the layout file the only source of layouts
 
-Status: Accepted
+Status: Superseded by [Keep layout definitions separate from selection](20261212-keep-layout-definitions-separate-from-selection.md)
 
 ## Context
 

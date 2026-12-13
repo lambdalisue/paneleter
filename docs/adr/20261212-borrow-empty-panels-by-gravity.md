@@ -1,6 +1,6 @@
 # Borrow empty panels by gravity
 
-Status: Accepted
+Status: Superseded by [Expand panels downward to preserve content arrangement](20261212-expand-panels-downward-to-preserve-content-arrangement.md)
 
 ## Context
 
