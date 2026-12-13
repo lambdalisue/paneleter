@@ -37,6 +37,11 @@ pub enum Event {
         display: DisplayId,
         space: SpaceId,
     },
+    /// A Space belongs to a display, without making that Space visible.
+    SpaceDiscovered {
+        display: DisplayId,
+        space: SpaceId,
+    },
     WindowOpened {
         window: WindowId,
         space: SpaceId,
@@ -183,6 +188,11 @@ impl State {
         }
     }
 
+    /// The Space currently tracked for a managed window.
+    pub fn window_space(&self, window: WindowId) -> Option<SpaceId> {
+        self.windows.get(&window).map(|window| window.space)
+    }
+
     pub fn window_statuses(&self) -> Vec<WindowStatus> {
         self.windows
             .iter()
@@ -229,6 +239,13 @@ impl State {
                     screen.space = space;
                 }
                 dirty.insert(space);
+            }
+            Event::SpaceDiscovered { display, space } => {
+                if self.screens.contains_key(&display)
+                    && self.spaces.insert(space, display) != Some(display)
+                {
+                    dirty.insert(space);
+                }
             }
             Event::WindowOpened { window, space } => {
                 self.windows.insert(
@@ -330,12 +347,10 @@ impl State {
                     if let Some(original) = self.windows[&window].restore {
                         let restored = self.windows.get_mut(&window).expect("focused window");
                         restored.panel = None;
-                        restored.space = original.space;
                         restored.frame = Some(original.frame);
                         restored.restore = None;
                         self.frames.remove(&window);
                         dirty.insert(space);
-                        dirty.insert(original.space);
                         effects.insert(window, original.frame);
                         self.note_focus(window);
                     }

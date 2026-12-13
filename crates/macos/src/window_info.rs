@@ -3,7 +3,7 @@ use objc2_core_foundation::{
 };
 use objc2_core_graphics::{
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds,
-    kCGWindowIsOnscreen, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName,
+    kCGWindowIsOnscreen, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
 };
 use paneleter_core::Rect;
 
@@ -17,6 +17,32 @@ pub(crate) struct OnScreenWindow {
 
 pub(crate) fn on_screen_windows() -> Vec<OnScreenWindow> {
     windows(CGWindowListOption::OptionOnScreenOnly)
+}
+
+/// Window identities across all Spaces, including windows AX has not exposed.
+pub(crate) fn window_owners() -> Option<std::collections::BTreeMap<u32, u32>> {
+    let windows = CGWindowListCopyWindowInfo(CGWindowListOption::OptionAll, kCGNullWindowID)?;
+    // SAFETY: CGWindowListCopyWindowInfo returns an array of dictionaries.
+    let windows: CFRetained<CFArray<CFType>> = unsafe { CFRetained::cast_unchecked(windows) };
+    Some(
+        windows
+            .into_iter()
+            .filter_map(|value| {
+                let value = dictionary(value)?;
+                let number = value
+                    .get(unsafe { kCGWindowNumber })?
+                    .downcast::<CFNumber>()
+                    .ok()?
+                    .as_i64()?;
+                let pid = value
+                    .get(unsafe { kCGWindowOwnerPID })?
+                    .downcast::<CFNumber>()
+                    .ok()?
+                    .as_i64()?;
+                Some((u32::try_from(number).ok()?, u32::try_from(pid).ok()?))
+            })
+            .collect(),
+    )
 }
 
 fn windows(options: CGWindowListOption) -> Vec<OnScreenWindow> {

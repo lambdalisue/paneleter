@@ -46,6 +46,7 @@ pub struct Session {
     mtm: MainThreadMarker,
     indicators: Option<Indicators>,
     indicator_timer: Option<Retained<NSTimer>>,
+    pending_snapshot: Option<paneleter_core::Snapshot>,
 }
 
 struct Known {
@@ -83,6 +84,7 @@ impl Session {
                     None
                 },
                 indicator_timer: None,
+                pending_snapshot: None,
             })
         });
         {
@@ -251,14 +253,72 @@ impl Session {
                 ))
             })
             .collect();
-        self.state.snapshot_observed(&identities, &observations)
+        let mut current = self.state.snapshot_observed(&identities, &observations);
+        if let Some(pending) = &self.pending_snapshot {
+            let mut pending = pending.unobserved(&observations);
+            let owners = crate::window_info::window_owners();
+            pending.windows.retain(|saved| {
+                let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(
+                    saved.identity.pid as i32,
+                ) else {
+                    return false;
+                };
+                if app.isTerminated() {
+                    return false;
+                }
+                if let Some(bundle) = &saved.identity.bundle_id
+                    && app
+                        .bundleIdentifier()
+                        .is_none_or(|value| value.to_string() != *bundle)
+                {
+                    return false;
+                }
+                saved.identity.number.is_none_or(|number| {
+                    owners
+                        .as_ref()
+                        .is_none_or(|owners| owners.get(&number) == Some(&saved.identity.pid))
+                })
+            });
+            if !pending.windows.is_empty() {
+                pending.merge_into(&mut current);
+            }
+        }
+        current
     }
 
     pub fn restore_snapshot(
         &mut self,
         snapshot: &paneleter_core::Snapshot,
     ) -> paneleter_core::RecoveryOutcome {
+        let pending = snapshot.unobserved(&self.rule_observations());
+        self.pending_snapshot = (!pending.windows.is_empty()).then_some(pending);
         self.apply_rules(&snapshot.to_rules())
+    }
+
+    fn restore_discovered_windows(&mut self) {
+        let Some(pending) = self.pending_snapshot.take() else {
+            return;
+        };
+        let observations = self.rule_observations();
+        let remaining = pending.unobserved(&observations);
+        let mut discovered = pending.clone();
+        discovered
+            .windows
+            .retain(|saved| !remaining.windows.contains(saved));
+        self.pending_snapshot = (!remaining.windows.is_empty()).then_some(remaining);
+        if !discovered.windows.is_empty() {
+            let mut rules = discovered.to_rules();
+            // A late discovery must not undo a layout the user has since chosen.
+            for display in &mut rules.display_rules {
+                display.layout = None;
+            }
+            let outcome = self.apply_rules(&rules);
+            tracing::info!(
+                applied = outcome.applied,
+                skipped = outcome.skipped,
+                "restored discovered snapshot windows"
+            );
+        }
     }
 
     pub fn apply_rules(
@@ -275,6 +335,18 @@ impl Session {
     }
 
     fn handle(&mut self, event: Event) {
+        if let Event::WindowOpened { space, .. } | Event::WindowSpaceChanged { space, .. } = &event
+        {
+            // Discovery is not a Space switch: hidden memberships must survive
+            // startup even before that Space is ever shown by this session.
+            let display = crate::display_of_space(*space);
+            for effect in self.state.handle(Event::SpaceDiscovered {
+                display,
+                space: *space,
+            }) {
+                self.apply(effect);
+            }
+        }
         tracing::debug!(?event, "handling");
         let before = if matches!(&event, Event::Request(_) | Event::HotkeyPressed(_)) {
             self.state
@@ -353,7 +425,20 @@ impl Session {
                 let Some(index) = self.windows.iter().position(|k| k.id == window) else {
                     return;
                 };
-                match self.windows[index].window.set_frame(frame) {
+                let native = &self.windows[index].window;
+                let (applied, space) = crate::frame_application::apply_and_observe_space(
+                    self.windows[index].space,
+                    || native.set_frame(frame),
+                    |applied| {
+                        let spaces = window_spaces(native)?;
+                        crate::observed_window_space(
+                            &spaces,
+                            &self.displays,
+                            applied.or_else(|| native.frame()),
+                        )
+                    },
+                );
+                match applied {
                     Some(applied) => {
                         if applied != frame {
                             tracing::warn!(?window, requested = ?frame, ?applied, "the requested frame was not fully applied");
@@ -363,13 +448,12 @@ impl Session {
                             window,
                             frame: applied,
                         });
-                        // The notifications of this change are dropped, so the
-                        // Space it lands on is noted here, where the core
-                        // already put it.
-                        self.windows[index].space =
-                            self.space_of(&self.windows[index].window, Some(applied));
                     }
                     None => tracing::debug!(?window, ?frame, "the window refused a frame"),
+                }
+                self.windows[index].space = space;
+                if self.state.window_space(window) != Some(space) {
+                    self.handle(Event::WindowSpaceChanged { window, space });
                 }
             }
             Effect::Focus { window } => {
@@ -444,6 +528,7 @@ impl Session {
         if let Some(frame) = frame {
             self.handle(Event::WindowFrameObserved { window: id, frame });
         }
+        self.restore_discovered_windows();
     }
 
     fn close(&mut self, id: WindowId) {

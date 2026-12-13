@@ -197,6 +197,17 @@ impl State {
                 });
                 continue;
             }
+            if action
+                .captured
+                .space
+                .is_some_and(|space| space != self.windows[&action.window].space.0)
+            {
+                outcome.diagnostics.push(RuleDiagnostic {
+                    rule: action.rule,
+                    reason: "window is no longer on the captured Space".into(),
+                });
+                continue;
+            }
             let destination = self
                 .screens
                 .get(&action.display)

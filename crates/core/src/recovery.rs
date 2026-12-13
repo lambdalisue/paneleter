@@ -110,6 +110,47 @@ pub struct Snapshot {
     pub windows: Vec<SavedWindow>,
 }
 impl Snapshot {
+    /// Keep records whose windows have not been discovered yet. Ambiguous
+    /// identities remain ordinary skipped matches rather than deferred actions.
+    pub fn unobserved(&self, observations: &crate::RuleObservations) -> Self {
+        let mut pending = self.clone();
+        pending.windows.retain(|saved| {
+            let selector = saved.identity.selector();
+            !observations.windows.iter().any(|window| {
+                selector
+                    .conditions
+                    .iter()
+                    .all(|condition| condition.matches(&window.attributes))
+            })
+        });
+        pending
+    }
+
+    /// A fresh capture owns current placements; deferred records fill only gaps.
+    pub fn merge_into(&self, current: &mut Self) {
+        for saved in &self.windows {
+            let selector = saved.identity.selector();
+            if !current.windows.iter().any(|window| {
+                selector
+                    .conditions
+                    .iter()
+                    .all(|condition| condition.matches(&window.identity.attributes()))
+            }) {
+                current.windows.push(saved.clone());
+            }
+        }
+        for saved in &self.displays {
+            if !current.displays.iter().any(|display| {
+                match (&saved.identifier, &display.identifier) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => saved.name == display.name,
+                }
+            }) {
+                current.displays.push(saved.clone());
+            }
+        }
+    }
+
     pub fn to_json(&self) -> Result<String, String> {
         serde_json::to_string(self).map_err(|e| e.to_string())
     }

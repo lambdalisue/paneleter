@@ -114,3 +114,31 @@ fn experimental_version_two_snapshots_are_read_compatibly() {
 fn unsupported_snapshot_versions_are_rejected() {
     assert!(r#"{"version":99,"displays":[],"windows":[]}"#.parse::<Snapshot>().is_err());
 }
+
+#[test]
+fn undiscovered_windows_survive_saving_until_they_are_observed() {
+    let saved = snapshot();
+    let pending = saved.unobserved(&observations(vec![]));
+    assert_eq!(pending.windows, saved.windows);
+    let mut current = Snapshot {
+        version: 3,
+        displays: vec![],
+        windows: vec![],
+    };
+    pending.merge_into(&mut current);
+    assert_eq!(current, saved);
+    let observed = observations(vec![(WindowId(5), identity(Some(10), "new title"))]);
+    assert!(pending.unobserved(&observed).windows.is_empty());
+}
+
+#[test]
+fn pending_records_do_not_replace_current_placements_or_display_layouts() {
+    let saved = snapshot();
+    let mut current = saved.clone();
+    current.displays[0].layout = "new-layout".into();
+    current.windows[0].panel = 1;
+    current.windows[0].identity.title = "changed".into();
+    let expected = current.clone();
+    saved.merge_into(&mut current);
+    assert_eq!(current, expected);
+}

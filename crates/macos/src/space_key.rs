@@ -3,7 +3,7 @@
 //! Displays and windows go through the same rule, so a window always lands
 //! on a Space some display has, whatever the window server could be read for.
 
-use paneleter_core::SpaceId;
+use paneleter_core::{DisplayId, DisplayInfo, Rect, SpaceId};
 
 /// The core's Space for display `display`, showing window server Space
 /// `shown` when that could be read.
@@ -17,6 +17,11 @@ pub fn display_space(shown: Option<u64>, display: u32) -> SpaceId {
         Some(space) => SpaceId(space << 32 | u64::from(display)),
         None => SpaceId(u64::from(display)),
     }
+}
+
+/// The display component of a platform Space key, including hidden Spaces.
+pub fn display_of_space(space: SpaceId) -> DisplayId {
+    DisplayId(space.0 & u64::from(u32::MAX))
 }
 
 /// The window server Space a display was showing when `display_space`
@@ -37,6 +42,49 @@ pub fn window_space(spaces: &[u64], shown: Option<u64>, display: u32) -> SpaceId
         }
     });
     display_space(space, display)
+}
+
+/// Confirm membership without geometry only when one native Space maps to
+/// exactly one display. Shared and sticky Spaces still require a frame.
+fn unique_window_space(
+    spaces: &[u64],
+    shown: impl IntoIterator<Item = SpaceId>,
+) -> Option<SpaceId> {
+    let [native] = spaces else {
+        return None;
+    };
+    let mut candidates = shown
+        .into_iter()
+        .filter(|space| shown_space(*space) == Some(*native));
+    let first = candidates.next()?;
+    candidates.all(|space| space == first).then_some(first)
+}
+
+/// Prefer an observed frame. Without one, only the complete set of currently
+/// shown display Spaces can prove membership; cached window locations cannot.
+pub fn observed_window_space(
+    spaces: &[u64],
+    displays: &[DisplayInfo],
+    frame: Option<Rect>,
+) -> Option<SpaceId> {
+    if spaces.is_empty() {
+        return None;
+    }
+    if let Some(frame) = frame {
+        let x = 2 * i64::from(frame.x) + i64::from(frame.w);
+        let y = 2 * i64::from(frame.y) + i64::from(frame.h);
+        if let Some(display) = displays.iter().find(|display| {
+            let d = display.frame;
+            2 * i64::from(d.x) <= x
+                && x < 2 * (i64::from(d.x) + i64::from(d.w))
+                && 2 * i64::from(d.y) <= y
+                && y < 2 * (i64::from(d.y) + i64::from(d.h))
+        }) {
+            let id = u32::try_from(display.id.0).ok()?;
+            return Some(window_space(spaces, shown_space(display.space), id));
+        }
+    }
+    unique_window_space(spaces, displays.iter().map(|display| display.space))
 }
 
 #[cfg(test)]

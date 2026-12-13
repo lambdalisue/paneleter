@@ -12,6 +12,12 @@ Saving and applying named snapshots is also available while the daemon runs.
 
 Recovery acts on windows that already exist. It does not launch applications,
 change focus, or switch Spaces. Unavailable or ambiguous targets are skipped.
+A window that has moved to another Space since capture is skipped. Existing
+windows not yet exposed by the platform retain their saved records and recover
+when discovered. Autosave preserves these pending records while the windows
+still exist; it does not treat delayed discovery as closure. Late recovery does
+not reapply saved display layouts.
+
 Unmatched windows retain their assignments, subject to the normal effects of
 layout changes, gravity, and stacking described by the rule specification.
 The saved original frame lets toggling placement release a recovered window.

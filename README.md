@@ -12,7 +12,7 @@ and send windows to them:
 ```toml
 cols = 3
 rows = 2
-gap = { outer = 12, inner = 8 }
+gap = { outer = 20, inner = 16 }
 
 [layouts]
 default = [

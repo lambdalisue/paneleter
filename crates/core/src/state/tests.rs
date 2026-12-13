@@ -1819,3 +1819,138 @@ mod attribute_rules {
         assert_eq!(state.screens[&MAIN].layout.as_deref(), Some("two"));
     }
 }
+
+#[test]
+fn restoring_a_snapshot_does_not_reassign_a_window_to_another_space() {
+    let mut state = state();
+    placed(&mut state, 1, "1");
+    let identities = vec![(
+        WindowId(1),
+        crate::WindowIdentity {
+            app: "Editor".into(),
+            bundle_id: None,
+            pid: 1,
+            number: Some(1),
+            title: "doc".into(),
+        },
+    )];
+    let snapshot = state.snapshot(&identities);
+    state.handle(Event::SpaceShown {
+        display: MAIN,
+        space: SpaceId(99),
+    });
+    state.handle(Event::WindowSpaceChanged {
+        window: WindowId(1),
+        space: SpaceId(99),
+    });
+    let outcome = state.restore_snapshot(&snapshot, &identities);
+    assert_eq!(outcome.applied, 0);
+    assert_eq!(state.windows[&WindowId(1)].space, SpaceId(99));
+    assert!(outcome.effects.is_empty());
+}
+
+#[test]
+fn toggling_placement_keeps_the_current_space_after_a_display_move() {
+    let mut state = state();
+    state.handle(Event::DisplaysChanged(vec![
+        display(MAIN, "Main", SPACE),
+        DisplayInfo {
+            frame: rect(1200, 0, 1200, 900),
+            ..display(DisplayId(2), "Main", SpaceId(20))
+        },
+    ]));
+    open(&mut state, 1);
+    state.handle(Event::WindowFrameObserved {
+        window: WindowId(1),
+        frame: rect(20, 30, 400, 300),
+    });
+    place(&mut state, "1");
+    state.handle(Event::Request(Request::MoveDisplay(Direction::Right)));
+    let current_space = state.windows[&WindowId(1)].space;
+    state.handle(Event::Request(Request::TogglePlacement));
+    assert_eq!(state.windows[&WindowId(1)].space, current_space);
+    assert_eq!(state.windows[&WindowId(1)].panel, None);
+}
+
+#[test]
+fn a_late_discovery_recovers_the_saved_panel_and_free_frame_without_focus_effects() {
+    let mut original = state();
+    open(&mut original, 1);
+    original.handle(Event::WindowFrameObserved {
+        window: WindowId(1),
+        frame: rect(20, 30, 400, 300),
+    });
+    place(&mut original, "2");
+    let identities = vec![(
+        WindowId(1),
+        crate::WindowIdentity {
+            app: "Editor".into(),
+            bundle_id: None,
+            pid: 1,
+            number: Some(1),
+            title: "doc".into(),
+        },
+    )];
+    let saved = original.snapshot(&identities);
+    let mut restarted = state();
+    let pending = saved.unobserved(&restarted.rule_observations(&[]));
+    let mut autosaved = restarted.snapshot(&[]);
+    pending.merge_into(&mut autosaved);
+    assert_eq!(autosaved.windows, saved.windows);
+    open(&mut restarted, 1);
+    let mut rules = autosaved.to_rules();
+    for display in &mut rules.display_rules {
+        display.layout = None;
+    }
+    let outcome = restarted.apply_rules(&rules, &identities);
+    assert_eq!(outcome.applied, 1);
+    assert!(
+        !outcome
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Focus { .. }))
+    );
+    assert_eq!(restarted.windows[&WindowId(1)].panel, Some(1));
+    assert!(
+        restarted
+            .handle(Event::Request(Request::TogglePlacement))
+            .contains(&set(1, rect(20, 30, 400, 300)))
+    );
+}
+
+#[test]
+fn restoring_a_discovered_hidden_space_keeps_membership_and_the_shown_space() {
+    let mut original = state();
+    placed(&mut original, 1, "1");
+    let identities = vec![(
+        WindowId(1),
+        crate::WindowIdentity {
+            app: "Editor".into(),
+            bundle_id: None,
+            pid: 1,
+            number: Some(1),
+            title: "doc".into(),
+        },
+    )];
+    let saved = original.snapshot(&identities);
+    let mut restarted = State::new(CONFIG.parse().unwrap());
+    restarted.handle(Event::DisplaysChanged(vec![display(
+        MAIN,
+        "Main",
+        SpaceId(99),
+    )]));
+    restarted.handle(Event::SpaceDiscovered {
+        display: MAIN,
+        space: SPACE,
+    });
+    restarted.handle(Event::WindowOpened {
+        window: WindowId(1),
+        space: SPACE,
+    });
+    let outcome = restarted.restore_snapshot(&saved, &identities);
+    assert_eq!(outcome.applied, 1);
+    assert_eq!(restarted.window_space(WindowId(1)), Some(SPACE));
+    assert_eq!(restarted.screens[&MAIN].space, SpaceId(99));
+    assert!(!restarted.window_statuses()[0].shown);
+    assert_eq!(restarted.snapshot(&identities).windows.len(), 1);
+}

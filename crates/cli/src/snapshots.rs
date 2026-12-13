@@ -51,6 +51,7 @@ impl SnapshotStore {
             file.sync_all()?;
             fs::rename(&temporary, &path)?;
             // Persist the rename as well as the file contents.
+            #[cfg(unix)]
             fs::File::open(&self.directory)?.sync_all()?;
             Ok(())
         };

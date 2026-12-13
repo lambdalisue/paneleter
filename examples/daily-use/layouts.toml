@@ -1,7 +1,7 @@
 # A shared 12x6 grid allows equal thirds, halves and 1:2:1 columns.
 cols = 12
 rows = 6
-gap = { outer = 12, inner = 8 }
+gap = { outer = 20, inner = 16 }
 stack = { offset = 12, depth = 4 }
 navigation = { focus_cross_display = true, move_cross_display = false }
 

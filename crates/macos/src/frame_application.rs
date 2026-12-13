@@ -46,6 +46,18 @@ pub(crate) fn apply_frame(
     }
 }
 
+/// Space membership must be observed even when the frame readback failed.
+/// An unconfirmed move cannot replace the last observed membership.
+pub(crate) fn apply_and_observe_space(
+    previous: paneleter_core::SpaceId,
+    apply: impl FnOnce() -> Option<Rect>,
+    observe: impl FnOnce(Option<Rect>) -> Option<paneleter_core::SpaceId>,
+) -> (Option<Rect>, paneleter_core::SpaceId) {
+    let applied = apply();
+    let space = observe(applied).unwrap_or(previous);
+    (applied, space)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,5 +173,44 @@ mod tests {
             })
         );
         assert!(calls.get() <= 4);
+    }
+}
+
+#[cfg(test)]
+mod space_confirmation_tests {
+    use super::*;
+    use paneleter_core::SpaceId;
+    use std::cell::Cell;
+
+    #[test]
+    fn failed_frame_application_still_observes_the_actual_space() {
+        let observed = Cell::new(false);
+        let (frame, space) = apply_and_observe_space(
+            SpaceId(10),
+            || None,
+            |frame| {
+                assert!(frame.is_none());
+                observed.set(true);
+                Some(SpaceId(20))
+            },
+        );
+        assert!(observed.get());
+        assert!(frame.is_none());
+        assert_eq!(space, SpaceId(20));
+    }
+
+    #[test]
+    fn an_unobservable_move_keeps_the_last_confirmed_space() {
+        let target = Rect {
+            x: 1300,
+            y: 50,
+            w: 600,
+            h: 400,
+        };
+        for applied in [None, Some(target)] {
+            let (frame, space) = apply_and_observe_space(SpaceId(10), || applied, |_| None);
+            assert_eq!(frame, applied);
+            assert_eq!(space, SpaceId(10));
+        }
     }
 }

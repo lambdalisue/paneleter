@@ -59,3 +59,87 @@ fn the_shown_space_comes_back_out_of_a_display_space() {
 fn a_display_space_made_without_a_shown_space_gives_none_back() {
     assert_eq!(shown_space(display_space(None, DISPLAY)), None);
 }
+
+#[test]
+fn a_native_space_identifies_its_display_without_an_ax_frame() {
+    let source = display_space(Some(10), 1);
+    let destination = display_space(Some(20), 2);
+    assert_eq!(
+        unique_window_space(&[20], [source, destination]),
+        Some(destination)
+    );
+    assert_eq!(
+        unique_window_space(&[20], [destination, destination]),
+        Some(destination)
+    );
+}
+
+#[test]
+fn shared_spaces_need_geometry_to_identify_the_display() {
+    assert_eq!(
+        unique_window_space(&[7], [display_space(Some(7), 1), display_space(Some(7), 2)]),
+        None
+    );
+}
+
+#[test]
+fn unknown_missing_and_multiple_memberships_are_not_confirmed() {
+    let known = [display_space(Some(10), 1), display_space(Some(20), 2)];
+    for spaces in [vec![], vec![99], vec![10, 20]] {
+        assert_eq!(unique_window_space(&spaces, known), None);
+    }
+}
+
+fn observed_displays(shared: bool) -> Vec<paneleter_core::DisplayInfo> {
+    (1..=2)
+        .map(|id| paneleter_core::DisplayInfo {
+            id: paneleter_core::DisplayId(id),
+            name: format!("display-{id}"),
+            frame: paneleter_core::Rect {
+                x: (id as i32 - 1) * 1000,
+                y: 0,
+                w: 1000,
+                h: 800,
+            },
+            space: display_space(Some(if shared { 8 } else { id * 10 }), id as u32),
+        })
+        .collect()
+}
+
+#[test]
+fn a_hidden_shared_space_uses_current_geometry_and_cannot_be_inferred_without_it() {
+    let displays = observed_displays(true);
+    let moved = paneleter_core::Rect {
+        x: 100,
+        y: 100,
+        w: 400,
+        h: 300,
+    };
+    assert_eq!(
+        observed_window_space(&[7], &displays, Some(moved)),
+        Some(display_space(Some(7), 1))
+    );
+    assert_eq!(observed_window_space(&[7], &displays, None), None);
+}
+
+#[test]
+fn visible_native_membership_still_works_when_ax_geometry_is_missing() {
+    assert_eq!(
+        observed_window_space(&[20], &observed_displays(false), None),
+        Some(display_space(Some(20), 2))
+    );
+    assert_eq!(
+        observed_window_space(&[8], &observed_displays(true), None),
+        None
+    );
+}
+
+#[test]
+fn a_space_key_keeps_its_display_identity_when_spaces_are_shared_or_hidden() {
+    for shown in [None, Some(7), Some(99)] {
+        assert_eq!(
+            display_of_space(display_space(shown, 2)),
+            paneleter_core::DisplayId(2)
+        );
+    }
+}
