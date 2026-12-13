@@ -28,8 +28,13 @@ test:
 stamp-check:
     tmp=$(mktemp -d) && cp Cargo.toml Cargo.lock "$tmp" && perl scripts/stamp-version.pl 0.0.0-ci "$tmp"
 
+# Workflow files: syntax and expression errors, then security smells. Windows
+# has no Nix to provide the tools, and the files are the same on every OS.
+workflows:
+    @if [[ "$(uname -s)" != MINGW* && "$(uname -s)" != MSYS* ]]; then actionlint && zizmor --min-severity low --config .github/zizmor.yml .; fi
+
 # Everything CI runs.
-ci: fmt-check lint test stamp-check install-check
+ci: fmt-check lint test stamp-check install-check workflows
 
 # Build and install a user-owned macOS app and CLI without changing login startup.
 install-macos:

@@ -90,6 +90,11 @@
             packages = [
               rust
               pkgs.just
+              # `just workflows`: the workflow files' lint and audit;
+              # actionlint checks `run:` scripts through shellcheck.
+              pkgs.actionlint
+              pkgs.shellcheck
+              pkgs.zizmor
             ]
             ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isDarwin [ pkgs.libiconv ];
           };
