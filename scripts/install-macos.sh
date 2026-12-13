@@ -79,28 +79,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir -p -- "$bundle/Contents/MacOS"
-cp -- "$built_program" "$bundle/Contents/MacOS/paneleter"
-chmod 755 "$bundle/Contents/MacOS/paneleter"
-read -r app_command app_version < <("$bundle/Contents/MacOS/paneleter" --version)
-app_version="${app_version%%[-+]*}"
-cat > "$bundle/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>io.github.lambdalisue.paneleter</string>
-<key>CFBundleName</key><string>Paneleter</string>
-<key>CFBundleDisplayName</key><string>Paneleter</string>
-<key>CFBundleExecutable</key><string>paneleter</string>
-<key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>$app_version</string>
-<key>CFBundleVersion</key><string>$app_version</string>
-<key>LSUIElement</key><true/>
-<key>LSEnvironment</key><dict><key>PANELETER_APP_LAUNCH</key><string>1</string></dict>
-</dict></plist>
-PLIST
-/usr/bin/plutil -lint "$bundle/Contents/Info.plist"
-bash scripts/sign-macos.sh "$bundle"
+bash scripts/bundle-macos.sh "$built_program" "$bundle"
 if [[ -e "$app_path" || -L "$app_path" ]]; then mv -- "$app_path" "$staging/previous.app"; fi
 publication_started=true
 mv -- "$bundle" "$app_path"

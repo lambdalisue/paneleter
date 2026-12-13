@@ -33,8 +33,22 @@ See the [layout format](docs/spec/layout-file.md),
 
 ## Install
 
-Release packages are not available yet. On macOS, build and install from source
-inside `nix develop`:
+Each [GitHub release](https://github.com/lambdalisue/paneleter/releases)
+attaches `paneleter-<version>-macos-arm64.zip`, Paneleter.app for Apple
+silicon, with its SHA-256 checksum. The app is signed by a self-signed
+certificate and not notarized, so macOS quarantines the download; clear the
+quarantine before the first launch:
+
+```sh
+ditto -x -k paneleter-<version>-macos-arm64.zip ~/Applications
+xattr -dr com.apple.quarantine ~/Applications/Paneleter.app
+mkdir -p ~/.local/bin
+ln -s ~/Applications/Paneleter.app/Contents/MacOS/paneleter ~/.local/bin/paneleter
+```
+
+Then continue with `paneleter config init` as below.
+
+To build and install from source instead, run inside `nix develop`:
 
 ```sh
 just macos-import-identity  # once, with the shared signing secrets in the environment

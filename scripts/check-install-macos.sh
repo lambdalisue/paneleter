@@ -20,6 +20,19 @@ CARGO
 chmod +x "$root/build-bin/cargo"
 PATH="$root/build-bin:$PATH" PANELETER_TEST_ARTIFACT="$root/artifacts/paneleter" bash scripts/install-macos.sh > "$root/artifact.log" 2>&1
 cmp "$root/artifacts/paneleter" "$PANELETER_APP_DIR/Paneleter.app/Contents/MacOS/paneleter"
+
+# A release attaches the app the installer would publish, named by its version.
+bash scripts/package-macos.sh "$root/artifacts/paneleter" "$root/dist" > "$root/package.log" 2>&1
+package="$root/dist/paneleter-0.0.0-install-check-macos-$(uname -m).zip"
+/usr/bin/ditto -x -k "$package" "$root/unpacked"
+/usr/bin/codesign --verify --strict "$root/unpacked/Paneleter.app"
+cmp "$root/artifacts/paneleter" "$root/unpacked/Paneleter.app/Contents/MacOS/paneleter"
+cmp "$PANELETER_APP_DIR/Paneleter.app/Contents/Info.plist" "$root/unpacked/Paneleter.app/Contents/Info.plist"
+if bash scripts/package-macos.sh "$root/artifacts/paneleter" "$root/dist" > "$root/package-again.log" 2>&1; then
+  echo 'expected packaging to refuse an existing package' >&2
+  exit 1
+fi
+
 bash scripts/install-macos.sh > "$root/install.log" 2>&1
 app="$PANELETER_APP_DIR/Paneleter.app"
 cli="$PANELETER_BIN_DIR/paneleter"
