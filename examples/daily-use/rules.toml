@@ -1,13 +1,21 @@
 # Apply to existing windows with `paneleter rules apply`.
-# Rules use AND matching; the first match wins. Uncomment and edit as needed.
+# Uncomment and edit the rules below. Empty rule lists leave the desktop alone.
+version = 1
+
+# [[display_rules]]
+# name = "wide"
+# selection = "unique"
+# match = [{ field = "orientation", equals = "landscape" }]
+# layout = "wide-3x2"
 #
-# [[rules]]
-# app = "Slack"
-# display = "DELL S2725QS"
+# [[display_rules]]
+# name = "portrait"
+# selection = "unique"
+# match = [{ field = "orientation", equals = "portrait" }]
+# layout = "portrait-1x3"
+#
+# [[window_rules]]
+# name = "slack"
+# match = [{ field = "application.name", equals = "Slack" }]
+# display = "portrait"
 # panel = 2
-#
-# [[rules]]
-# bundle_id = "com.apple.Safari"
-# title_contains = "Documentation"
-# display = "DELL U4025QW"
-# panel = 3

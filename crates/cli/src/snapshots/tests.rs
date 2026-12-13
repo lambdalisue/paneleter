@@ -18,9 +18,9 @@ impl Drop for Scratch {
 }
 fn snapshot() -> Snapshot {
     Snapshot {
-        version: 2,
+        version: 3,
         displays: vec![],
-        rules: vec![],
+        windows: vec![],
     }
 }
 

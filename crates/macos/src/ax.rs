@@ -79,6 +79,39 @@ impl Window {
         })
     }
 
+    /// Observe rule attributes without rounding the native frame first.
+    pub(crate) fn rule_attributes(&self) -> paneleter_core::Attributes {
+        use paneleter_core::{AttributeValue, Attributes};
+        let mut attributes = Attributes::new();
+        if let Some(position) = value::<CGPoint>(&self.element, "AXPosition", AXValueType::CGPoint)
+        {
+            attributes.insert("position.x".into(), AttributeValue::Number(position.x));
+            attributes.insert("position.y".into(), AttributeValue::Number(position.y));
+        }
+        if let Some(size) = value::<CGSize>(&self.element, "AXSize", AXValueType::CGSize) {
+            attributes.insert("size.width".into(), AttributeValue::Number(size.width));
+            attributes.insert("size.height".into(), AttributeValue::Number(size.height));
+        }
+        for (field, name) in [
+            ("title", "AXTitle"),
+            ("metadata.macos.role", "AXRole"),
+            ("metadata.macos.subrole", "AXSubrole"),
+        ] {
+            if let Some(value) = string(&self.element, name) {
+                attributes.insert(field.into(), AttributeValue::String(value));
+            }
+        }
+        if let Ok(value) = attribute(&self.element, "AXMinimized")
+            && let Ok(value) = value.downcast::<CFBoolean>()
+        {
+            attributes.insert(
+                "metadata.macos.minimized".into(),
+                AttributeValue::Bool(value.value()),
+            );
+        }
+        attributes
+    }
+
     /// Moves and resizes the window, and returns the frame it has
     /// afterwards, which the application may have adjusted.
     pub fn set_frame(&self, frame: Rect) -> Option<Rect> {

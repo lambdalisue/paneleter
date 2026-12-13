@@ -168,49 +168,110 @@ impl Session {
         self.handle(Event::Request(request));
     }
 
-    fn window_identities(&self) -> Vec<(WindowId, paneleter_core::WindowIdentity)> {
-        self.windows
+    fn rule_observations(&self) -> paneleter_core::RuleObservations {
+        use paneleter_core::{AttributeValue, ObservedWindow, RuleObservations};
+        let windows = self
+            .windows
             .iter()
             .map(|known| {
+                let mut attributes = known.window.rule_attributes();
                 let app = NSRunningApplication::runningApplicationWithProcessIdentifier(
                     known.window.pid(),
                 );
-                (
-                    known.id,
-                    paneleter_core::WindowIdentity {
-                        app: app
-                            .as_ref()
-                            .and_then(|app| app.localizedName())
-                            .map(|name| name.to_string())
-                            .unwrap_or_default(),
-                        bundle_id: app
-                            .as_ref()
-                            .and_then(|app| app.bundleIdentifier())
-                            .map(|id| id.to_string()),
-                        pid: known.window.pid() as u32,
-                        number: known.number,
-                        title: known.window.title().unwrap_or_default(),
-                    },
-                )
+                attributes.insert(
+                    "application.process_id".into(),
+                    AttributeValue::Number(known.window.pid().into()),
+                );
+                if let Some(number) = known.number {
+                    attributes.insert(
+                        "identifier".into(),
+                        AttributeValue::String(number.to_string()),
+                    );
+                }
+                if let Some(app) = app {
+                    if let Some(name) = app.localizedName() {
+                        attributes.insert(
+                            "application.name".into(),
+                            AttributeValue::String(name.to_string()),
+                        );
+                    }
+                    if let Some(identifier) = app.bundleIdentifier() {
+                        attributes.insert(
+                            "application.identifier".into(),
+                            AttributeValue::String(identifier.to_string()),
+                        );
+                    }
+                    attributes.insert(
+                        "metadata.macos.hidden".into(),
+                        AttributeValue::Bool(app.isHidden()),
+                    );
+                }
+                ObservedWindow {
+                    id: known.id,
+                    attributes,
+                }
             })
-            .collect()
+            .collect();
+        RuleObservations {
+            displays: crate::displays::rule_displays(&self.displays, self.mtm),
+            windows,
+        }
     }
 
     pub fn snapshot(&self) -> paneleter_core::Snapshot {
-        self.state.snapshot(&self.window_identities())
+        use paneleter_core::{AttributeValue, WindowIdentity};
+        let observations = self.rule_observations();
+        let identities: Vec<_> = observations
+            .windows
+            .iter()
+            .filter_map(|window| {
+                let string = |key| {
+                    window.attributes.get(key).and_then(|value| {
+                        if let AttributeValue::String(value) = value {
+                            Some(value.clone())
+                        } else {
+                            None
+                        }
+                    })
+                };
+                let AttributeValue::Number(pid) =
+                    window.attributes.get("application.process_id")?
+                else {
+                    return None;
+                };
+                Some((
+                    window.id,
+                    WindowIdentity {
+                        app: string("application.name").unwrap_or_default(),
+                        bundle_id: string("application.identifier"),
+                        pid: *pid as u32,
+                        number: string("identifier").and_then(|value| value.parse().ok()),
+                        title: string("title").unwrap_or_default(),
+                    },
+                ))
+            })
+            .collect();
+        self.state.snapshot_observed(&identities, &observations)
     }
 
-    pub fn restore_snapshot(&mut self, snapshot: &paneleter_core::Snapshot) -> (usize, usize) {
-        self.apply_rules(snapshot)
+    pub fn restore_snapshot(
+        &mut self,
+        snapshot: &paneleter_core::Snapshot,
+    ) -> paneleter_core::RecoveryOutcome {
+        self.apply_rules(&snapshot.to_rules())
     }
 
-    pub fn apply_rules(&mut self, rules: &paneleter_core::RulesFile) -> (usize, usize) {
-        let outcome = self.state.apply_rules(rules, &self.window_identities());
-        for effect in outcome.effects {
+    pub fn apply_rules(
+        &mut self,
+        rules: &paneleter_core::RulesFile,
+    ) -> paneleter_core::RecoveryOutcome {
+        let observations = self.rule_observations();
+        let mut outcome = self.state.apply_rules_observed(rules, &observations);
+        for effect in std::mem::take(&mut outcome.effects) {
             self.apply(effect);
         }
         self.sync_indicators();
-        (outcome.applied, outcome.skipped)
+        outcome
     }
 
     fn handle(&mut self, event: Event) {

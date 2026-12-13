@@ -25,11 +25,11 @@ impl FromStr for Operation {
     fn from_str(text: &str) -> Result<Self, String> {
         match text.split_whitespace().collect::<Vec<_>>().as_slice() {
             ["rules", "apply"] => Ok(Self::ApplyRules),
-            ["snapshot", "save", name] | ["rules", "capture", name] => {
+            ["snapshot", "save", name] => {
                 snapshot_name(name)?;
                 Ok(Self::SaveSnapshot((*name).into()))
             }
-            ["snapshot", "restore", name] | ["rules", "apply", "--snapshot", name] => {
+            ["snapshot", "restore", name] => {
                 snapshot_name(name)?;
                 Ok(Self::RestoreSnapshot((*name).into()))
             }
@@ -63,17 +63,11 @@ mod tests {
 }
 
 #[cfg(test)]
-mod unified_rules_tests {
+mod no_extra_commands_tests {
     use super::*;
     #[test]
-    fn captured_rules_use_the_same_commands_as_saved_snapshots() {
-        assert_eq!(
-            "rules capture work".parse::<Operation>(),
-            "snapshot save work".parse()
-        );
-        assert_eq!(
-            "rules apply --snapshot work".parse::<Operation>(),
-            "snapshot restore work".parse()
-        );
+    fn snapshots_and_handwritten_rules_keep_their_separate_commands() {
+        assert!("rules capture work".parse::<Operation>().is_err());
+        assert!("rules apply --snapshot work".parse::<Operation>().is_err());
     }
 }

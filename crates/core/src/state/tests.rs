@@ -1724,7 +1724,7 @@ fn captured_snapshots_apply_as_ordinary_rule_sets() {
     };
     let identities = vec![(WindowId(1), identity)];
     let captured = original.snapshot(&identities);
-    let rules: crate::RulesFile = captured.to_json().unwrap().parse().unwrap();
+    let rules = captured.to_rules();
     let mut a = state();
     let mut b = state();
     open(&mut a, 1);
@@ -1734,4 +1734,88 @@ fn captured_snapshots_apply_as_ordinary_rule_sets() {
     assert_eq!(applied.applied, 1);
     assert_eq!(applied.effects, restored.effects);
     assert_eq!(a.snapshot(&identities), b.snapshot(&identities));
+}
+
+mod attribute_rules {
+    use super::*;
+    use crate::{AttributeValue, RulesFile};
+    fn rules(panel: usize, layout: Option<&str>) -> RulesFile {
+        let layout = layout.map_or(String::new(), |name| format!("layout='{name}'\n"));
+        format!("version=1\n[[display_rules]]\nname='wide'\nmatch=[{{field='orientation',equals='landscape'}}]\n{layout}[[window_rules]]\nmatch=[{{field='application.name',equals='Editor'}}]\ndisplay='wide'\npanel={panel}").parse().unwrap()
+    }
+    fn identities() -> Vec<(WindowId, crate::WindowIdentity)> {
+        vec![(
+            WindowId(1),
+            crate::WindowIdentity {
+                app: "Editor".into(),
+                bundle_id: None,
+                pid: 1,
+                number: Some(1),
+                title: "doc".into(),
+            },
+        )]
+    }
+    #[test]
+    fn invalid_first_destination_does_not_fall_through_or_change_placement() {
+        let mut state = state();
+        open(&mut state, 1);
+        let mut rules = rules(99, None);
+        let mut second = rules.window_rules[0].clone();
+        second.panel = 1;
+        rules.window_rules.push(second);
+        let outcome = state.apply_rules(&rules, &identities());
+        assert_eq!(outcome.applied, 0);
+        assert!(outcome.effects.is_empty());
+        assert_eq!(state.windows[&WindowId(1)].panel, None);
+        assert!(
+            outcome
+                .diagnostics
+                .iter()
+                .any(|d| d.reason.contains("unavailable"))
+        );
+    }
+    #[test]
+    fn frozen_geometry_is_used_before_remapping_and_effects_are_batched() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "3");
+        let mut observed = state.rule_observations(&identities());
+        observed.windows[0]
+            .attributes
+            .insert("size.width".into(), AttributeValue::Number(400.5));
+        let mut rules = rules(1, Some("one"));
+        rules.window_rules[0]
+            .selector
+            .conditions
+            .push(crate::Condition::equals(
+                "size.width",
+                AttributeValue::Number(400.5),
+            ));
+        let outcome = state.apply_rules_observed(&rules, &observed);
+        assert_eq!(outcome.applied, 1);
+        assert_eq!(outcome.layouts_applied, 1);
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(0));
+        let frames: Vec<_> = outcome
+            .effects
+            .iter()
+            .filter_map(|effect| {
+                if let Effect::SetFrame { window, .. } = effect {
+                    Some(window)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(frames.len(), 2);
+        assert_ne!(frames[0], frames[1]);
+    }
+    #[test]
+    fn unavailable_layout_blocks_dependent_placement() {
+        let mut state = state();
+        open(&mut state, 1);
+        let outcome = state.apply_rules(&rules(1, Some("missing")), &identities());
+        assert_eq!(outcome.applied, 0);
+        assert!(outcome.effects.is_empty());
+        assert_eq!(state.screens[&MAIN].layout.as_deref(), Some("two"));
+    }
 }

@@ -148,3 +148,106 @@ unsafe extern "C-unwind" fn reconfigured(
     let handler = unsafe { &mut *handler.cast::<Handler>() };
     handler();
 }
+
+/// Full native geometry and platform attributes for one frozen rule observation.
+pub(crate) fn rule_displays(
+    known: &[DisplayInfo],
+    mtm: MainThreadMarker,
+) -> Vec<paneleter_core::ObservedDisplay> {
+    use objc2_core_graphics::{
+        CGDisplayIsBuiltin, CGDisplayIsMain, CGDisplayModelNumber, CGDisplayPixelsHigh,
+        CGDisplayPixelsWide, CGDisplayRotation, CGDisplaySerialNumber, CGDisplayVendorNumber,
+        CGMainDisplayID,
+    };
+    use paneleter_core::{AttributeValue, Attributes, ObservedDisplay};
+    let main_height = CGDisplayBounds(CGMainDisplayID()).size.height;
+    let screens: Vec<_> = NSScreen::screens(mtm)
+        .iter()
+        .filter_map(|screen| {
+            let number = screen
+                .deviceDescription()
+                .objectForKey(ns_string!("NSScreenNumber"))?
+                .downcast::<NSNumber>()
+                .ok()?;
+            Some((number.unsignedIntValue(), screen.visibleFrame()))
+        })
+        .collect();
+    let bars = menu_bars();
+    known
+        .iter()
+        .map(|display| {
+            let id = display.id.0 as u32;
+            let full = CGDisplayBounds(id);
+            let mut attributes =
+                Attributes::from([("name".into(), AttributeValue::String(display.name.clone()))]);
+            if let Some(identifier) = crate::spaces::display_identifier(id) {
+                attributes.insert("identifier".into(), AttributeValue::String(identifier));
+            }
+            let mut work = screens
+                .iter()
+                .find(|(number, _)| *number == id)
+                .map(|(_, visible)| {
+                    [
+                        visible.origin.x,
+                        main_height - visible.origin.y - visible.size.height,
+                        visible.size.width,
+                        visible.size.height,
+                    ]
+                })
+                .unwrap_or([
+                    full.origin.x,
+                    full.origin.y,
+                    full.size.width,
+                    full.size.height,
+                ]);
+            // Shared-Spaces secondary menu bars may be missing from visibleFrame.
+            for bar in &bars {
+                let top = f64::from(bar.y + bar.h + 1);
+                if f64::from(bar.x) <= full.origin.x
+                    && f64::from(bar.x + bar.w) >= full.origin.x + full.size.width
+                    && f64::from(bar.y) <= full.origin.y
+                    && top > work[1]
+                    && top < work[1] + work[3]
+                {
+                    work[3] -= top - work[1];
+                    work[1] = top;
+                }
+            }
+            for (field, value) in [
+                ("position.x", full.origin.x),
+                ("position.y", full.origin.y),
+                ("size.width", full.size.width),
+                ("size.height", full.size.height),
+                ("work_area.position.x", work[0]),
+                ("work_area.position.y", work[1]),
+                ("work_area.size.width", work[2]),
+                ("work_area.size.height", work[3]),
+                ("metadata.macos.rotation", CGDisplayRotation(id)),
+                ("metadata.macos.vendor_id", CGDisplayVendorNumber(id).into()),
+                ("metadata.macos.model_id", CGDisplayModelNumber(id).into()),
+                (
+                    "metadata.macos.serial_number",
+                    CGDisplaySerialNumber(id).into(),
+                ),
+                ("metadata.macos.pixel_width", CGDisplayPixelsWide(id) as f64),
+                (
+                    "metadata.macos.pixel_height",
+                    CGDisplayPixelsHigh(id) as f64,
+                ),
+            ] {
+                if value.is_finite() {
+                    attributes.insert(field.into(), AttributeValue::Number(value));
+                }
+            }
+            attributes.insert(
+                "metadata.macos.builtin".into(),
+                AttributeValue::Bool(CGDisplayIsBuiltin(id)),
+            );
+            attributes.insert(
+                "metadata.macos.main".into(),
+                AttributeValue::Bool(CGDisplayIsMain(id)),
+            );
+            ObservedDisplay::new(display.id, attributes)
+        })
+        .collect()
+}

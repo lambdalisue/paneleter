@@ -1,10 +1,13 @@
-//! Portable placement rules and snapshot records. Native handles never persist.
+//! Snapshot storage records normalize into ordinary placement rules.
+use crate::{
+    AttributeValue, Attributes, CapturedPlacement, Condition, DisplayRule, Effect, Rect,
+    RuleDiagnostic, RuleSet, Selection, Selector, WindowRule,
+};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::str::FromStr;
 
-use crate::{Rect, WindowId};
-use serde::{Deserialize, Serialize};
-
+pub type RulesFile = RuleSet;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowIdentity {
@@ -14,217 +17,177 @@ pub struct WindowIdentity {
     pub number: Option<u32>,
     pub title: String,
 }
-
 impl WindowIdentity {
-    fn same_app(&self, other: &Self) -> bool {
-        match (&self.bundle_id, &other.bundle_id) {
-            (Some(a), Some(b)) => a == b,
-            _ => self.app == other.app,
+    pub fn attributes(&self) -> Attributes {
+        let mut attributes = Attributes::from([
+            (
+                "application.name".into(),
+                AttributeValue::String(self.app.clone()),
+            ),
+            (
+                "application.process_id".into(),
+                AttributeValue::Number(self.pid.into()),
+            ),
+            ("title".into(), AttributeValue::String(self.title.clone())),
+        ]);
+        if let Some(id) = &self.bundle_id {
+            attributes.insert(
+                "application.identifier".into(),
+                AttributeValue::String(id.clone()),
+            );
         }
+        if let Some(id) = self.number {
+            attributes.insert("identifier".into(), AttributeValue::String(id.to_string()));
+        }
+        attributes
     }
-    fn same_document(&self, other: &Self) -> bool {
-        self.same_app(other) && self.title == other.title
+    pub fn selector(&self) -> Selector {
+        let mut conditions = Vec::new();
+        if let Some(id) = &self.bundle_id {
+            conditions.push(Condition::equals(
+                "application.identifier",
+                AttributeValue::String(id.clone()),
+            ));
+        } else {
+            conditions.push(Condition::equals(
+                "application.name",
+                AttributeValue::String(self.app.clone()),
+            ));
+        }
+        conditions.push(Condition::equals(
+            "application.process_id",
+            AttributeValue::Number(self.pid.into()),
+        ));
+        if let Some(id) = self.number {
+            conditions.push(Condition::equals(
+                "identifier",
+                AttributeValue::String(id.to_string()),
+            ));
+        } else {
+            conditions.push(Condition::equals(
+                "title",
+                AttributeValue::String(self.title.clone()),
+            ));
+        }
+        Selector {
+            conditions,
+            selection: Selection::Unique,
+        }
     }
 }
-
-/// Reserve exact native identities first; ambiguous title fallbacks never guess.
-pub fn match_windows(
-    saved: &[WindowIdentity],
-    live: &[(WindowId, WindowIdentity)],
-) -> Vec<(usize, WindowId)> {
-    let mut result = Vec::new();
-    let mut used = BTreeSet::new();
-    for (index, old) in saved.iter().enumerate() {
-        if let Some((id, _)) = live.iter().find(|(id, new)| {
-            !used.contains(id)
-                && old.same_app(new)
-                && old.pid == new.pid
-                && old.number.is_some()
-                && old.number == new.number
-        }) {
-            used.insert(*id);
-            result.push((index, *id));
-        }
-    }
-    let exact: BTreeSet<_> = result.iter().map(|(index, _)| *index).collect();
-    for (index, old) in saved
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| !exact.contains(index))
-    {
-        if saved
-            .iter()
-            .enumerate()
-            .filter(|(i, other)| !exact.contains(i) && old.same_document(other))
-            .count()
-            != 1
-        {
-            continue;
-        }
-        let candidates: Vec<_> = live
-            .iter()
-            .filter(|(id, new)| !used.contains(id) && old.same_document(new))
-            .collect();
-        if let [(id, _)] = candidates.as_slice() {
-            used.insert(*id);
-            result.push((index, *id));
-        }
-    }
-    result.sort_by_key(|(index, _)| *index);
-    result
-}
-
-/// A snapshot is a rule set generated from the current placements.
-pub type Snapshot = RulesFile;
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct DisplayRule {
+pub struct SavedDisplay {
     pub name: String,
     pub layout: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
 }
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SavedFrame {
     pub space: u64,
     pub frame: Rect,
 }
-
-fn rules_version() -> u32 {
-    2
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RulesFile {
-    #[serde(default = "rules_version")]
-    pub version: u32,
-    #[serde(default)]
-    pub displays: Vec<DisplayRule>,
-    #[serde(default)]
-    pub rules: Vec<PlacementRule>,
-}
-impl Default for RulesFile {
-    fn default() -> Self {
-        Self {
-            version: rules_version(),
-            displays: Vec::new(),
-            rules: Vec::new(),
-        }
-    }
-}
-
-/// Selectors and placement actions are shared by handwritten and captured rules.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlacementRule {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub app: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bundle_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title_contains: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub identity: Option<WindowIdentity>,
+pub struct SavedWindow {
+    pub identity: WindowIdentity,
     pub display: String,
+    pub space: u64,
     pub panel: usize,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub space: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub raised: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub placed: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raised: u64,
+    pub placed: u64,
     pub restore: Option<SavedFrame>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_identifier: Option<String>,
 }
-impl PlacementRule {
-    fn matches_fields(&self, window: &WindowIdentity) -> bool {
-        self.app.as_ref().is_none_or(|value| *value == window.app)
-            && self
-                .bundle_id
-                .as_ref()
-                .is_none_or(|value| window.bundle_id.as_ref() == Some(value))
-            && self
-                .title
-                .as_ref()
-                .is_none_or(|value| *value == window.title)
-            && self
-                .title_contains
-                .as_ref()
-                .is_none_or(|value| window.title.contains(value))
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot {
+    pub version: u32,
+    pub displays: Vec<SavedDisplay>,
+    pub windows: Vec<SavedWindow>,
 }
-
-impl RulesFile {
+impl Snapshot {
     pub fn to_json(&self) -> Result<String, String> {
-        serde_json::to_string(self).map_err(|error| error.to_string())
+        serde_json::to_string(self).map_err(|e| e.to_string())
     }
-
-    /// The first matching rule for each existing window, resolving all precise
-    /// selectors together so native IDs reserve windows before title fallbacks.
-    pub fn assignments(&self, live: &[(WindowId, WindowIdentity)]) -> Vec<(usize, WindowId)> {
-        let precise: Vec<_> = self
-            .rules
+    pub fn to_rules(&self) -> RuleSet {
+        let display_rules = self
+            .displays
             .iter()
             .enumerate()
-            .filter_map(|(index, rule)| rule.identity.clone().map(|identity| (index, identity)))
-            .collect();
-        let identities: Vec<_> = precise
-            .iter()
-            .map(|(_, identity)| identity.clone())
-            .collect();
-        let exact: BTreeSet<_> = match_windows(&identities, live)
-            .into_iter()
-            .map(|(index, id)| (precise[index].0, id))
-            .collect();
-        live.iter()
-            .filter_map(|(id, identity)| {
-                self.rules
-                    .iter()
-                    .enumerate()
-                    .find(|(index, rule)| {
-                        rule.matches_fields(identity)
-                            && (rule.identity.is_none() || exact.contains(&(*index, *id)))
-                    })
-                    .map(|(index, _)| (index, *id))
+            .map(|(index, display)| DisplayRule {
+                name: format!("snapshot-display-{index}"),
+                selector: Selector {
+                    conditions: vec![if let Some(id) = &display.identifier {
+                        Condition::equals("identifier", AttributeValue::String(id.clone()))
+                    } else {
+                        Condition::equals("name", AttributeValue::String(display.name.clone()))
+                    }],
+                    selection: Selection::Unique,
+                },
+                layout: Some(display.layout.clone()),
             })
-            .collect()
+            .collect();
+        let window_rules = self
+            .windows
+            .iter()
+            .enumerate()
+            .map(|(index, window)| {
+                let display = self.displays.iter().position(|display| {
+                    if let Some(id) = &window.display_identifier {
+                        display.identifier.as_ref() == Some(id)
+                    } else {
+                        display.name == window.display
+                    }
+                });
+                WindowRule {
+                    name: Some(format!("snapshot-window-{index}")),
+                    selector: window.identity.selector(),
+                    display: display.map_or_else(
+                        || "unavailable-snapshot-display".into(),
+                        |index| format!("snapshot-display-{index}"),
+                    ),
+                    panel: window.panel,
+                    captured: CapturedPlacement {
+                        space: Some(window.space),
+                        raised: Some(window.raised),
+                        placed: Some(window.placed),
+                        restore: window.restore.clone(),
+                    },
+                }
+            })
+            .collect();
+        RuleSet {
+            display_rules,
+            window_rules,
+        }
     }
-
     fn validate(&self) -> Result<(), String> {
-        if self.version != rules_version() {
-            return Err(format!("unsupported rule set version {}", self.version));
+        if self.version != 3 {
+            return Err(format!("unsupported snapshot version {}", self.version));
         }
-        let mut displays = BTreeSet::new();
+        let mut ids = BTreeSet::new();
         for display in &self.displays {
-            if display.name.is_empty()
-                || display.layout.is_empty()
-                || !displays.insert(&display.name)
-            {
-                return Err("display rules need unique names and a layout".into());
+            let key = display.identifier.as_deref().unwrap_or(&display.name);
+            if key.is_empty() || display.layout.is_empty() || !ids.insert(key) {
+                return Err("snapshot displays need unique identities and a layout".into());
             }
         }
-        for rule in &self.rules {
-            let fields = [
-                &rule.app,
-                &rule.bundle_id,
-                &rule.title,
-                &rule.title_contains,
-            ];
-            if (rule.identity.is_none() && fields.iter().all(|field| field.is_none()))
-                || fields
-                    .iter()
-                    .any(|field| field.as_ref().is_some_and(String::is_empty))
-            {
-                return Err("each rule needs at least one nonempty match field".into());
+        for window in &self.windows {
+            let exists = self.displays.iter().any(|display| {
+                if let Some(id) = &window.display_identifier {
+                    display.identifier.as_ref() == Some(id)
+                } else {
+                    display.name == window.display
+                }
+            });
+            if window.panel == 0 || !exists {
+                return Err("a snapshot window needs a display and positive panel number".into());
             }
-            if rule.panel == 0 || rule.display.is_empty() {
-                return Err("each rule needs a display and positive panel number".into());
-            }
-            if rule
+            if window
                 .restore
                 .as_ref()
                 .is_some_and(|r| r.frame.w <= 0 || r.frame.h <= 0)
@@ -235,70 +198,171 @@ impl RulesFile {
         Ok(())
     }
 }
-impl FromStr for RulesFile {
+impl FromStr for Snapshot {
     type Err = String;
     fn from_str(text: &str) -> Result<Self, String> {
-        let rules: Self = if text.trim_start().starts_with('{') {
-            let value: serde_json::Value =
-                serde_json::from_str(text).map_err(|error| error.to_string())?;
-            if value.get("version").and_then(|value| value.as_u64()) == Some(1) {
-                let old: LegacySnapshot =
-                    serde_json::from_value(value).map_err(|error| error.to_string())?;
-                Self {
-                    version: rules_version(),
-                    displays: old.displays,
-                    rules: old
-                        .windows
-                        .into_iter()
-                        .map(|window| PlacementRule {
-                            identity: Some(window.identity),
-                            display: window.display,
-                            panel: window.panel,
-                            space: Some(window.space),
-                            raised: Some(window.raised),
-                            placed: Some(window.placed),
-                            restore: window.restore,
-                            ..PlacementRule::default()
-                        })
-                        .collect(),
-                }
-            } else {
-                serde_json::from_value(value).map_err(|error| error.to_string())?
+        let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let mut snapshot = if value.get("version").and_then(|v| v.as_u64()) == Some(2) {
+            let old: LegacyRules = serde_json::from_value(value).map_err(|e| e.to_string())?;
+            let windows = old
+                .rules
+                .into_iter()
+                .map(|rule| {
+                    Ok(SavedWindow {
+                        identity: rule.identity.ok_or("captured rule has no identity")?,
+                        display: rule.display,
+                        space: rule.space.ok_or("captured rule has no Space")?,
+                        panel: rule.panel,
+                        raised: rule.raised.unwrap_or(0),
+                        placed: rule.placed.unwrap_or(0),
+                        restore: rule.restore,
+                        display_identifier: None,
+                    })
+                })
+                .collect::<Result<_, String>>()?;
+            Snapshot {
+                version: 3,
+                displays: old.displays,
+                windows,
             }
         } else {
-            toml::from_str(text).map_err(|error| error.to_string())?
+            serde_json::from_value(value).map_err(|e| e.to_string())?
         };
-        rules.validate()?;
-        Ok(rules)
+        if snapshot.version == 1 {
+            snapshot.version = 3;
+        }
+        snapshot.validate()?;
+        Ok(snapshot)
     }
 }
 
-// Read compatibility for the separately modelled snapshot format shipped first.
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
-struct LegacySnapshot {
-    #[serde(rename = "version")]
-    _version: u32,
-    displays: Vec<DisplayRule>,
-    windows: Vec<LegacyWindow>,
+struct LegacyRules {
+    version: Option<u32>,
+    #[serde(default)]
+    displays: Vec<SavedDisplay>,
+    #[serde(default)]
+    rules: Vec<LegacyRule>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LegacyWindow {
-    identity: WindowIdentity,
+struct LegacyRule {
+    app: Option<String>,
+    bundle_id: Option<String>,
+    title: Option<String>,
+    title_contains: Option<String>,
+    identity: Option<WindowIdentity>,
     display: String,
-    space: u64,
     panel: usize,
-    raised: u64,
-    placed: u64,
+    space: Option<u64>,
+    raised: Option<u64>,
+    placed: Option<u64>,
     restore: Option<SavedFrame>,
 }
-
+pub(crate) fn legacy_rules(text: &str) -> Result<RuleSet, String> {
+    let old: LegacyRules = toml::from_str(text).map_err(|e| e.to_string())?;
+    if old.version.is_some_and(|v| v != 2) {
+        return Err("unsupported legacy rule file version".into());
+    }
+    let mut names = Vec::new();
+    for name in old
+        .displays
+        .iter()
+        .map(|d| &d.name)
+        .chain(old.rules.iter().map(|r| &r.display))
+    {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    let display_rules = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| DisplayRule {
+            name: format!("legacy-display-{i}"),
+            selector: Selector {
+                conditions: vec![Condition::equals(
+                    "name",
+                    AttributeValue::String(name.clone()),
+                )],
+                selection: Selection::Unique,
+            },
+            layout: old
+                .displays
+                .iter()
+                .find(|d| d.name == *name)
+                .map(|d| d.layout.clone()),
+        })
+        .collect();
+    let mut window_rules = Vec::new();
+    for rule in old.rules {
+        let mut conditions = rule
+            .identity
+            .as_ref()
+            .map_or_else(Vec::new, |id| id.selector().conditions);
+        for (field, value) in [
+            ("application.name", rule.app),
+            ("application.identifier", rule.bundle_id),
+            ("title", rule.title),
+        ] {
+            if let Some(value) = value {
+                if value.is_empty() {
+                    return Err("legacy match fields must not be empty".into());
+                }
+                conditions.push(Condition::equals(field, AttributeValue::String(value)));
+            }
+        }
+        if let Some(value) = rule.title_contains {
+            if value.is_empty() {
+                return Err("legacy match fields must not be empty".into());
+            }
+            conditions.push(Condition {
+                field: "title".into(),
+                comparison: crate::Comparison::Regex(
+                    regex::Regex::new(&regex::escape(&value)).map_err(|e| e.to_string())?,
+                ),
+            });
+        }
+        if conditions.is_empty() || rule.display.is_empty() || rule.panel == 0 {
+            return Err("legacy rules need match fields, a display, and a positive panel".into());
+        }
+        let index = names
+            .iter()
+            .position(|name| *name == rule.display)
+            .expect("collected destination");
+        window_rules.push(WindowRule {
+            name: None,
+            selector: Selector {
+                conditions,
+                selection: if rule.identity.is_some() {
+                    Selection::Unique
+                } else {
+                    Selection::All
+                },
+            },
+            display: format!("legacy-display-{index}"),
+            panel: rule.panel,
+            captured: CapturedPlacement {
+                space: rule.space,
+                raised: rule.raised,
+                placed: rule.placed,
+                restore: rule.restore,
+            },
+        });
+    }
+    Ok(RuleSet {
+        display_rules,
+        window_rules,
+    })
+}
 #[derive(Debug, Default)]
 pub struct RecoveryOutcome {
-    pub effects: Vec<crate::Effect>,
+    pub effects: Vec<Effect>,
     pub applied: usize,
     pub skipped: usize,
+    pub layouts_applied: usize,
+    pub diagnostics: Vec<RuleDiagnostic>,
 }
 
 #[cfg(test)]

@@ -180,3 +180,11 @@ fn number(dictionary: &CFDictionary<CFString, CFType>, key: &'static str) -> Opt
         .ok()?;
     u64::try_from(value.as_i64()?).ok()
 }
+
+/// Stable display UUID, when the system provides it.
+pub(crate) fn display_identifier(display: CGDirectDisplayID) -> Option<String> {
+    let private = private()?;
+    // SAFETY: the create function transfers one reference to a CFUUID.
+    let uuid = unsafe { owned((private.display_uuid)(display)) }?;
+    CFUUID::new_string(None, Some(&uuid)).map(|value| value.to_string())
+}

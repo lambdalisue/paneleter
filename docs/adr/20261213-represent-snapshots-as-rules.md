@@ -1,6 +1,6 @@
 # Represent snapshots as captured rule sets
 
-Status: Accepted
+Status: Superseded by [Normalize separate placement sources into shared rules](20261213-normalize-placement-sources.md)
 
 ## Decision
 

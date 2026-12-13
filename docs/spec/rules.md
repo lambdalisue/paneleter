@@ -1,8 +1,5 @@
 # Placement rules
 
-This document specifies the planned rule system. It does not imply that the
-experimental parser already implements this format.
-
 A rule selects displays or existing windows by their attributes and describes
 an action for them. Display rules select layouts; window rules select display
 and panel destinations. Handwritten rules and snapshots become the same
@@ -74,7 +71,8 @@ Dock can change a work area without changing the full display bounds.
 
 Platform extensions live under `metadata.<os>.<key>`, for example
 `metadata.macos.subrole`. Each adapter documents the names, scalar types,
-meaning, and availability of its exposed metadata. Metadata from another OS,
+meaning, and availability of its exposed metadata; see
+[macOS metadata](rule-metadata-macos.md). Metadata from another OS,
 or a key the adapter does not expose, is unavailable and therefore does not
 match. Collections and objects are not directly comparable scalar values.
 
@@ -251,7 +249,7 @@ runtime destination failures do not turn a condition into a wildcard.
 
 Applying rules reports which actions were applied or skipped and the reasons
 for skipped actions. Diagnostics identify the source and rule name or position.
-A failed reload keeps the previously accepted rules.
+A failed load or reload leaves the current layouts and placements intact.
 
 ## Snapshots
 
@@ -271,3 +269,10 @@ restarted belongs to snapshot capture/recovery policy, outside this rule format.
 Additional captured actions preserve stack order and the original free frame;
 they are optional in the common internal model and use ordinary placement
 behaviour when omitted.
+
+## Existing configuration compatibility
+
+The earlier unversioned `[[rules]]` file form remains readable. Its application,
+title, and literal display-name conditions are normalized into these same
+selectors and actions. New configuration should use the version-1 format above.
+An empty file remains a valid empty rule set.

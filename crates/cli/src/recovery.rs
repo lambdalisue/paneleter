@@ -35,8 +35,8 @@ impl Recovery {
                 let rules: RulesFile = std::fs::read_to_string(path)
                     .map_err(|error| format!("{}: {error}", path.display()))?
                     .parse()?;
-                let (applied, skipped) = self.session.borrow_mut().apply_rules(&rules);
-                tracing::info!(applied, skipped, "applied placement rules");
+                let outcome = self.session.borrow_mut().apply_rules(&rules);
+                report(&path.display().to_string(), &outcome);
             }
             Operation::SaveSnapshot(name) => {
                 let snapshot = self.session.borrow().snapshot();
@@ -57,16 +57,38 @@ impl Recovery {
         Ok(())
     }
     pub fn restore(&mut self, name: &str, snapshot: &Snapshot) {
-        let (applied, skipped) = self.session.borrow_mut().restore_snapshot(snapshot);
-        tracing::info!(name, applied, skipped, "restored snapshot");
+        let outcome = self.session.borrow_mut().restore_snapshot(snapshot);
+        report(name, &outcome);
+        tracing::info!(
+            name,
+            applied = outcome.applied,
+            skipped = outcome.skipped,
+            "restored snapshot"
+        );
     }
     pub fn autosave(&mut self) -> Result<(), String> {
         let snapshot = self.session.borrow().snapshot();
         if self.last_saved.as_ref() != Some(&snapshot) {
             self.store.save("latest", &snapshot)?;
-            tracing::debug!(windows = snapshot.rules.len(), "autosaved latest snapshot");
+            tracing::debug!(
+                windows = snapshot.windows.len(),
+                "autosaved latest snapshot"
+            );
             self.last_saved = Some(snapshot);
         }
         Ok(())
     }
+}
+
+fn report(source: &str, outcome: &paneleter_core::RecoveryOutcome) {
+    for diagnostic in &outcome.diagnostics {
+        tracing::warn!(source, rule = %diagnostic.rule, reason = %diagnostic.reason, "skipped rule action");
+    }
+    tracing::info!(
+        source,
+        applied = outcome.applied,
+        layouts = outcome.layouts_applied,
+        skipped = outcome.skipped,
+        "applied placement rules"
+    );
 }

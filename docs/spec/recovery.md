@@ -16,9 +16,16 @@ Unmatched windows retain their assignments, subject to the normal effects of
 layout changes, gravity, and stacking described by the rule specification.
 The saved original frame lets toggling placement release a recovered window.
 
-The identity policy for matching a saved window after its application has
-restarted is outside this specification. Recording metadata does not by itself
-make that metadata a matching condition or authorize a relaxed match.
+Capture selects displays by their platform identifier when available, or by
+exact name otherwise, and requires a unique match. Window conditions use the
+application identifier (or name when unavailable), process ID, and native window
+ID. A title condition replaces the window ID only when that ID is unavailable.
+Each captured window rule requires a unique match. Restarting an application
+does not implicitly relax those conditions to match a different process.
+Recording other metadata does not make it a matching condition.
+
+Older snapshot records are read compatibly and normalized on the next save.
+Snapshot JSON has its own schema version, independent of handwritten TOML.
 
 ## Commands and files
 
