@@ -161,6 +161,7 @@ impl Snapshot {
             .enumerate()
             .map(|(index, display)| DisplayRule {
                 name: format!("snapshot-display-{index}"),
+                layouts: None,
                 selector: Selector {
                     conditions: vec![if let Some(id) = &display.identifier {
                         Condition::equals("identifier", AttributeValue::String(id.clone()))
@@ -322,6 +323,7 @@ pub(crate) fn legacy_rules(text: &str) -> Result<RuleSet, String> {
         .enumerate()
         .map(|(i, name)| DisplayRule {
             name: format!("legacy-display-{i}"),
+            layouts: None,
             selector: Selector {
                 conditions: vec![Condition::equals(
                     "name",
@@ -408,3 +410,15 @@ pub struct RecoveryOutcome {
 
 #[cfg(test)]
 mod tests;
+
+pub fn snapshot_name(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || name.len() > 128
+        || !name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    {
+        return Err("snapshot names use 1-128 ASCII letters, digits, `_`, or `-`".into());
+    }
+    Ok(())
+}

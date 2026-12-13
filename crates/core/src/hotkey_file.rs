@@ -63,12 +63,28 @@ impl FromStr for HotkeyFile {
     type Err = Error;
 
     fn from_str(src: &str) -> Result<Self, Self::Err> {
+        Self::with_activation(src, Modifier::Alt)
+    }
+}
+impl HotkeyFile {
+    pub fn with_activation(src: &str, activation: Modifier) -> Result<Self, Error> {
         let raw: Raw = toml::from_str(src)?;
         let mut bindings = BTreeMap::new();
         let mut written: BTreeMap<Hotkey, String> = BTreeMap::new();
         for (text, command) in raw.bindings {
             let key = format!("bindings.{text}");
-            let hotkey: Hotkey = text.parse().map_err(|p: Problem| invalid(&key, p.0))?;
+            let resolved = text
+                .split('-')
+                .map(|part| {
+                    if part == "mod" {
+                        activation.name()
+                    } else {
+                        part
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("-");
+            let hotkey: Hotkey = resolved.parse().map_err(|p: Problem| invalid(&key, p.0))?;
             let request: Request = command.parse().map_err(|p: Problem| invalid(&key, p.0))?;
             if let Some(other) = written.get(&hotkey) {
                 return Err(invalid(
@@ -91,6 +107,13 @@ impl Modifier {
             Modifier::Shift => "shift",
             Modifier::Super => "super",
         }
+    }
+}
+
+impl<'de> Deserialize<'de> for Modifier {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(serde::de::Error::custom)
     }
 }
 

@@ -2,25 +2,24 @@ use std::cell::RefCell;
 use std::io::ErrorKind;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 use objc2::MainThreadMarker;
-use paneleter_core::{Hotkey, HotkeyFile, LayoutFile};
+use paneleter_core::{Hotkey, HotkeyFile, LayoutFile, RulesFile};
 use paneleter_macos::{FileWatch, HotkeyError, KeyboardLayoutWatch, Readable, Session, is_trusted};
 
 use crate::reload::{Outcome, Reload};
-use crate::{
-    args::RecoveryOptions, control::Operation, recovery::Recovery, snapshots::SnapshotStore,
-};
+use crate::{args::DaemonArgs, control::Operation, recovery::Recovery, snapshots::SnapshotStore};
 use crate::{paths, protocol};
 
 /// Runs the daemon on the main thread until the process is stopped.
-pub fn run(
-    layouts: Option<PathBuf>,
-    hotkeys: Option<PathBuf>,
-    options: RecoveryOptions,
-) -> Result<(), String> {
+pub fn run(arguments: DaemonArgs) -> Result<(), String> {
+    let loaded = crate::settings::load(&arguments, |key| std::env::var_os(key))?;
+    crate::settings::validate(&loaded)?;
+    let layouts_explicit = loaded.layouts_explicit;
+    let rules_explicit = loaded.rules_explicit;
+    let options = loaded.daemon;
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
@@ -29,11 +28,15 @@ pub fn run(
         )
         .init();
     let env = |key: &str| std::env::var_os(key);
-    let layouts = layouts
-        .or_else(|| paths::layout_file(env))
+    let layouts = options
+        .layouts
+        .clone()
         .ok_or("no layout file: set HOME or pass --layouts")?;
     let mut layout_reload = Reload::default();
-    let file = match layout_reload.take::<LayoutFile>(std::fs::read_to_string(&layouts)) {
+    let file = match layout_reload.take::<LayoutFile>(match std::fs::read_to_string(&layouts) {
+        Err(error) if error.kind() == ErrorKind::NotFound && !layouts_explicit => Ok(String::new()),
+        read => read,
+    }) {
         Outcome::Changed(file) => file,
         Outcome::Failed(problem) => return Err(format!("{}: {problem}", layouts.display())),
         Outcome::Same => unreachable!("a first read either changes or fails"),
@@ -42,7 +45,6 @@ pub fn run(
     let snapshot_dir = options
         .snapshot_dir
         .clone()
-        .or_else(|| paths::snapshot_directory(env))
         .ok_or("no snapshot directory: set HOME or pass --snapshot-dir")?;
     let store = SnapshotStore::new(snapshot_dir);
     // Read before adopting windows or starting autosave. A corrupt source must
@@ -57,7 +59,7 @@ pub fn run(
         snapshot
     };
     let mtm = MainThreadMarker::new().ok_or("the daemon must run on the main thread")?;
-    if !is_trusted(true) {
+    if !is_trusted(!arguments.background) {
         return Err(
             "grant the Accessibility permission to the app running paneleter, then start it again"
                 .into(),
@@ -68,11 +70,40 @@ pub fn run(
     listener
         .set_nonblocking(true)
         .map_err(|error| format!("cannot listen on {}: {error}", socket.display()))?;
-    let session = Session::start(file, mtm);
+    let session = Session::start(file, mtm, options.indicators);
+    let mut rule_reload = Reload::default();
+    if let Some(path) = &options.rules {
+        let read = match std::fs::read_to_string(path) {
+            Err(error) if error.kind() == ErrorKind::NotFound && !rules_explicit => {
+                Ok(String::new())
+            }
+            read => read,
+        };
+        match rule_reload.take::<RulesFile>(read) {
+            Outcome::Changed(rules) => session.borrow_mut().use_display_rules(&rules)?,
+            Outcome::Failed(problem) => return Err(format!("{}: {problem}", path.display())),
+            Outcome::Same => unreachable!("initial read"),
+        }
+    }
+    let _rule_watch = options.rules.as_ref().map(|path| {
+        watched(path, {
+            let session = Rc::clone(&session);
+            let path = path.clone();
+            move || match rule_reload.take::<RulesFile>(std::fs::read_to_string(&path)) {
+                Outcome::Changed(rules) => {
+                    if let Err(problem) = session.borrow_mut().use_display_rules(&rules) {
+                        tracing::warn!(%problem,"kept display policies");
+                    }
+                }
+                Outcome::Failed(problem) => tracing::warn!(%problem,"kept display policies"),
+                Outcome::Same => {}
+            }
+        })
+    });
     let recovery = Rc::new(RefCell::new(Recovery::new(
         Rc::clone(&session),
         store,
-        options.rules.or_else(|| paths::rules_file(env)),
+        options.rules,
     )));
     if let Some(snapshot) = startup {
         recovery.borrow_mut().restore(&options.restore, &snapshot);
@@ -100,12 +131,12 @@ pub fn run(
         let path = layouts.clone();
         move || reload_layouts(&session, &path, &mut layout_reload)
     });
-    let hotkey_watches = hotkeys.or_else(|| paths::hotkey_file(env)).map(|path| {
+    let hotkey_watches = options.hotkeys.map(|path| {
         let mut reload = Reload::default();
         let file = watched(&path, {
             let session = Rc::clone(&session);
             let path = path.clone();
-            move || reload_hotkeys(&session, &path, &mut reload)
+            move || reload_hotkeys(&session, &path, &mut reload, options.activation_key)
         });
         let keyboard = KeyboardLayoutWatch::new(mtm, {
             let session = Rc::clone(&session);
@@ -172,7 +203,12 @@ fn reload_layouts(session: &RefCell<Session>, path: &Path, reload: &mut Reload) 
 /// Binds the hotkeys of the file at `path` if it changed. Without the file
 /// from the start no key is bound; a file that cannot be read or is invalid
 /// is reported and the hotkeys in effect stay.
-fn reload_hotkeys(session: &RefCell<Session>, path: &Path, reload: &mut Reload) {
+fn reload_hotkeys(
+    session: &RefCell<Session>,
+    path: &Path,
+    reload: &mut Reload,
+    activation: paneleter_core::Modifier,
+) {
     let read = match std::fs::read_to_string(path) {
         // Only a file missing from the start means no hotkeys; once some are
         // bound, a missing file is one that cannot be read, as while an
@@ -182,7 +218,7 @@ fn reload_hotkeys(session: &RefCell<Session>, path: &Path, reload: &mut Reload) 
         }
         read => read,
     };
-    match reload.take::<HotkeyFile>(read) {
+    match reload.take_with(read, |text| HotkeyFile::with_activation(text, activation)) {
         Outcome::Same => {}
         Outcome::Changed(file) => {
             let Ok(mut session) = session.try_borrow_mut() else {

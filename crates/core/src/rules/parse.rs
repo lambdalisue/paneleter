@@ -18,6 +18,7 @@ struct Display {
     #[serde(default)]
     selection: Selection,
     layout: Option<String>,
+    layouts: Option<Vec<String>>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +38,7 @@ struct RawCondition {
     equals: Option<AttributeValue>,
     regex: Option<String>,
     range: Option<Vec<f64>>,
+    at_least: Option<f64>,
     near: Option<f64>,
     tolerance: Option<f64>,
 }
@@ -50,7 +52,8 @@ fn kind(field: &str, display: bool) -> Result<Option<Kind>, String> {
     let common = if display {
         match field {
             "identifier" | "name" | "orientation" => Some(Kind::String),
-            "position.x"
+            "aspect_ratio"
+            | "position.x"
             | "position.y"
             | "size.width"
             | "size.height"
@@ -102,6 +105,7 @@ fn condition(raw: RawCondition, display: bool) -> Result<Condition, String> {
     let field_kind = kind(&raw.field, display)?;
     if [
         raw.equals.is_some(),
+        raw.at_least.is_some(),
         raw.regex.is_some(),
         raw.range.is_some(),
         raw.near.is_some(),
@@ -138,7 +142,12 @@ fn condition(raw: RawCondition, display: bool) -> Result<Condition, String> {
         if matches!(field_kind, Some(Kind::String | Kind::Bool)) {
             return Err("numeric comparisons need a numeric attribute".into());
         }
-        if let Some(values) = raw.range {
+        if let Some(min) = raw.at_least {
+            if !min.is_finite() {
+                return Err("at_least needs a finite bound".into());
+            }
+            Comparison::AtLeast(min)
+        } else if let Some(values) = raw.range {
             let [min, max] = values.as_slice() else {
                 return Err("range needs exactly two bounds".into());
             };
@@ -204,12 +213,28 @@ pub(super) fn parse(text: &str) -> Result<RuleSet, String> {
                 "display_rules[{index}]: display names must be nonempty and unique and layout names must be nonempty"
             ));
         }
+        if let Some(layouts) = &raw.layouts {
+            let unique: BTreeSet<_> = layouts.iter().collect();
+            if layouts.is_empty()
+                || unique.len() != layouts.len()
+                || layouts.iter().any(String::is_empty)
+                || raw
+                    .layout
+                    .as_ref()
+                    .is_some_and(|name| !layouts.contains(name))
+            {
+                return Err(format!(
+                    "display_rules[{index}]: layouts must be nonempty, unique, and include any explicit selection"
+                ));
+            }
+        }
         let selector = selector(raw.conditions, raw.selection, true)
             .map_err(|e| format!("display_rules[{index}]: {e}"))?;
         display_rules.push(DisplayRule {
             name: raw.name,
             selector,
             layout: raw.layout,
+            layouts: raw.layouts,
         });
     }
     let mut window_names = BTreeSet::new();

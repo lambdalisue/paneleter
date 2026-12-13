@@ -1,21 +1,20 @@
-# Apply to existing windows with `paneleter rules apply`.
-# Uncomment and edit the rules below. Empty rule lists leave the desktop alone.
 version = 1
 
-# [[display_rules]]
-# name = "wide"
-# selection = "unique"
-# match = [{ field = "orientation", equals = "landscape" }]
-# layout = "wide-3x2"
-#
-# [[display_rules]]
-# name = "portrait"
-# selection = "unique"
-# match = [{ field = "orientation", equals = "portrait" }]
-# layout = "portrait-1x3"
-#
-# [[window_rules]]
-# name = "slack"
-# match = [{ field = "application.name", equals = "Slack" }]
-# display = "portrait"
-# panel = 2
+# Optional personal policy. Other displays use the built-in aspect-ratio rules.
+[[display_rules]]
+name = "desk-wide"
+selection = "unique"
+match = [
+  { field = "name", equals = "DELL U4025QW" },
+  { field = "orientation", equals = "landscape" },
+]
+layouts = ["wide", "wide-center"]
+
+[[window_rules]]
+name = "safari-documents"
+match = [
+  { field = "application.identifier", equals = "com.apple.Safari" },
+  { field = "title", regex = 'Documentation|Reference' },
+]
+display = "desk-wide"
+panel = 2

@@ -24,10 +24,13 @@ pub struct ObservedDisplay {
 impl ObservedDisplay {
     pub fn new(id: DisplayId, mut attributes: Attributes) -> Self {
         attributes.remove("orientation");
+        attributes.remove("aspect_ratio");
         if let (Some(AttributeValue::Number(w)), Some(AttributeValue::Number(h))) =
             (attributes.get("size.width"), attributes.get("size.height"))
             && w.is_finite()
             && h.is_finite()
+            && *w > 0.
+            && *h > 0.
         {
             let value = if w > h {
                 "landscape"
@@ -36,6 +39,10 @@ impl ObservedDisplay {
             } else {
                 "square"
             };
+            let ratio = w / h;
+            if ratio.is_finite() {
+                attributes.insert("aspect_ratio".into(), AttributeValue::Number(ratio));
+            }
             attributes.insert("orientation".into(), AttributeValue::String(value.into()));
         }
         Self { id, attributes }
@@ -56,6 +63,7 @@ pub struct RuleObservations {
 pub enum Comparison {
     Equals(AttributeValue),
     Regex(Regex),
+    AtLeast(f64),
     Range(f64, f64),
     Near(f64, f64),
 }
@@ -64,6 +72,7 @@ impl PartialEq for Comparison {
         match (self, other) {
             (Self::Equals(a), Self::Equals(b)) => a == b,
             (Self::Regex(a), Self::Regex(b)) => a.as_str() == b.as_str(),
+            (Self::AtLeast(a), Self::AtLeast(b)) => a == b,
             (Self::Range(a, b), Self::Range(c, d)) | (Self::Near(a, b), Self::Near(c, d)) => {
                 a == c && b == d
             }
@@ -90,6 +99,9 @@ impl Condition {
         match (&self.comparison, value) {
             (Comparison::Equals(a), b) => a == b,
             (Comparison::Regex(pattern), AttributeValue::String(value)) => pattern.is_match(value),
+            (Comparison::AtLeast(min), AttributeValue::Number(value)) => {
+                value.is_finite() && value >= min
+            }
             (Comparison::Range(min, max), AttributeValue::Number(value)) => {
                 value.is_finite() && min <= value && value <= max
             }
@@ -131,6 +143,7 @@ pub struct DisplayRule {
     pub name: String,
     pub selector: Selector,
     pub layout: Option<String>,
+    pub layouts: Option<Vec<String>>,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowRule {
@@ -180,6 +193,26 @@ pub struct RulePlan {
 }
 
 impl RuleSet {
+    pub fn display_families(
+        &self,
+        observations: &RuleObservations,
+    ) -> BTreeMap<DisplayId, Vec<String>> {
+        let mut families = BTreeMap::new();
+        for rule in &self.display_rules {
+            if let Some(layouts) = &rule.layouts {
+                for i in rule
+                    .selector
+                    .indices(observations.displays.iter().map(|d| &d.attributes))
+                {
+                    families
+                        .entry(observations.displays[i].id)
+                        .or_insert_with(|| layouts.clone());
+                }
+            }
+        }
+        families
+    }
+
     pub fn resolve(&self, observations: &RuleObservations) -> RulePlan {
         let mut plan = RulePlan::default();
         let mut bindings = BTreeMap::new();

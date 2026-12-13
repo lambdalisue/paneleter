@@ -1,72 +1,51 @@
 # Daily-use configuration
 
-These files target a DELL U4025QW in landscape orientation and a DELL
-S2725QS in portrait orientation. Other displays are left unmanaged.
+These files use the standard layout catalog and aspect-ratio display policies.
+Wide displays receive three columns with two panels per column, equal or with a
+wider center column. Regular displays receive two columns with two panels per
+column, equal or with a wider left or right column. Portrait displays receive
+one column with three panels. See [display policies](../../docs/spec/display-policies.md)
+for names, ratios, and classification boundaries.
 
-The wide display lists equal 3x2, 3x2 with 1:2:1 column widths, and equal
-2x2 layouts, in that order. The portrait display lists equal 1x3 and 1x2
-layouts. Panel numbers run left to right, then top to bottom. The first
-layout in each display's list is selected on daemon startup.
+`layouts.toml` sets gaps, cascade presentation, downward gravity, and independent
+cross-display navigation preferences. It contains no display selectors or
+custom geometry. `rules.toml` demonstrates a personal policy for a named display
+and an optional existing-window placement; other displays retain standard
+fallback policies. An empty personal rule file is sufficient for automatic
+classification.
 
-The files use the standard downward gravity: an occupied panel expands
-into empty panels below it. Set `gravity = "none"` at the top level of
-`layouts.toml` if every window should keep its panel's original height.
+Copy the three TOML files beside `config.toml` in the standard configuration
+directory. Existing personal files should be edited deliberately rather than
+replaced. The activation key is configured in `config.toml`:
 
-Run from the repository root:
-
-```sh
-nix develop -c cargo run -p paneleter -- daemon \
-  --layouts "$PWD/examples/daily-use/layouts.toml" \
-  --hotkeys "$PWD/examples/daily-use/hotkeys.toml"
+```toml
+activation_key = "alt"
 ```
 
-The daemon requires macOS Accessibility permission. It watches both files,
-so saving a valid edit applies it without restarting. Windows stay where
-they are until explicitly placed in a panel. For example:
+With these bindings, `mod` means Alt (Option on macOS):
+
+- `mod` held: reveal base panel areas and numbers; a native window drop while
+  held places the window in the panel under the pointer.
+- `mod` + hjkl: focus; Ctrl + `mod` + hjkl: move; Shift + `mod` + hjkl: swap.
+- `mod` + arrows: focus another display; Ctrl + `mod` + arrows: move there.
+- `mod` + n/p: cycle windows within the panel.
+- Ctrl + `mod` + Return: place at the window center, or release to the original
+  free frame if already placed.
+- Ctrl + `mod` + Space: cycle the display's available layouts.
+- `mod` + 1 through 6: focus that numbered panel; add Ctrl to place there.
+  A panel number absent from the current layout does nothing.
+
+Directional focus crosses displays by default; directional movement and swaps
+stay on their display. Explicit display commands and drag destinations are
+independent of those preferences. Panel discovery shows base destinations even
+when an occupied panel is expanded downward through an empty one.
 
 ```sh
-paneleter place 1
+paneleter daemon
+paneleter rules apply
+paneleter snapshot save work
 ```
 
-Directional focus crosses to a neighboring display when there is no local
-destination. Window movement stays on its display. Change
-`navigation.focus_cross_display` and `navigation.move_cross_display` in
-`layouts.toml` independently to select these behaviors.
-
-Alt is Option on macOS. Alt + hjkl focuses adjacent occupied panels;
-Ctrl + Alt + hjkl moves a window to an adjacent panel. An unplaced window
-uses the panel at its center as its starting panel. Ctrl + Alt + Return
-(Enter) places a free window in the panel at its center; on a placed
-window it restores the original position and size and releases the panel. Arrow keys
-with the same modifiers navigate between displays.
-
-Shift + Alt + hjkl swaps the focused window with the front window in the
-neighboring panel. An empty panel acts like a move. This follows
-`navigation.move_cross_display`, so swaps stay on the current display by
-default.
-
-Alt + n and Alt + p cycle forward and backward through windows in the
-current panel, in placement order, wrapping at either end.
-
-Ctrl + Alt + Space cycles layouts on the focused window's display, in the
-order listed above.
-
-Alt + Insert, Home, PageUp, Delete, End and PageDown focus panels 1 through
-6 of either 3x2 layout. Ctrl + Alt with those keys places the focused window
-in the corresponding panel. In 2x2, Insert and PageUp address the top row,
-and Delete and PageDown address the bottom row; Home and End do nothing.
-Delete means forward delete, not Backspace. Insert uses the Help key on a
-Mac keyboard, or Insert on an external keyboard that sends that key code.
-
-Direct panel focus leaves the focus unchanged when the panel is empty.
-The portrait layouts use hjkl for panel navigation and the arrow keys for
-display navigation; the six direct panel keys are only assigned in the
-landscape layouts.
-
-To use the standard configuration paths, copy `layouts.toml` and
-`hotkeys.toml` into `~/.config/paneleter/` (or `$XDG_CONFIG_HOME/paneleter/`)
-and run:
-
-```sh
-nix develop -c cargo run -p paneleter -- daemon
-```
+The daemon restores the latest snapshot by default. Display-family policies are
+always active; `rules apply` explicitly applies selection and window actions.
+Saving layout, policy, or hotkey edits reloads their respective configuration.

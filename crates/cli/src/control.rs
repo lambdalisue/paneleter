@@ -3,27 +3,21 @@ use std::str::FromStr;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Operation {
+    Ping,
+    Quit,
     Window(Request),
     ApplyRules,
     SaveSnapshot(String),
     RestoreSnapshot(String),
 }
 
-pub fn snapshot_name(name: &str) -> Result<(), String> {
-    if name.is_empty()
-        || name.len() > 128
-        || !name
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
-    {
-        return Err("snapshot names use 1-128 ASCII letters, digits, `_`, or `-`".into());
-    }
-    Ok(())
-}
+pub use paneleter_core::snapshot_name;
 impl FromStr for Operation {
     type Err = String;
     fn from_str(text: &str) -> Result<Self, String> {
         match text.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["ping"] => Ok(Self::Ping),
+            ["quit"] => Ok(Self::Quit),
             ["rules", "apply"] => Ok(Self::ApplyRules),
             ["snapshot", "save", name] => {
                 snapshot_name(name)?;
@@ -69,5 +63,15 @@ mod no_extra_commands_tests {
     fn snapshots_and_handwritten_rules_keep_their_separate_commands() {
         assert!("rules capture work".parse::<Operation>().is_err());
         assert!("rules apply --snapshot work".parse::<Operation>().is_err());
+    }
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+    #[test]
+    fn health_and_graceful_shutdown_are_explicit_daemon_operations() {
+        assert_eq!("ping".parse::<Operation>(), Ok(Operation::Ping));
+        assert_eq!("quit".parse::<Operation>(), Ok(Operation::Quit));
     }
 }

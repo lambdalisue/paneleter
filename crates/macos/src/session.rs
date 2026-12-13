@@ -32,6 +32,7 @@ use crate::{
 /// and the effects the core returns are carried out on the windows.
 pub struct Session {
     state: State,
+    display_rules: paneleter_core::RulesFile,
     displays: Vec<DisplayInfo>,
     windows: Vec<Known>,
     next_id: u64,
@@ -59,10 +60,15 @@ struct Known {
 impl Session {
     /// Starts managing the desktop with `file`. Windows already open are
     /// left where they are until a command places them.
-    pub fn start(file: LayoutFile, mtm: MainThreadMarker) -> Rc<RefCell<Session>> {
+    pub fn start(
+        file: LayoutFile,
+        mtm: MainThreadMarker,
+        indicators: bool,
+    ) -> Rc<RefCell<Session>> {
         let session = Rc::new_cyclic(|this| {
             RefCell::new(Session {
                 state: State::new(file),
+                display_rules: paneleter_core::RulesFile::default(),
                 displays: displays(mtm),
                 windows: Vec::new(),
                 next_id: 1,
@@ -74,15 +80,7 @@ impl Session {
                 hotkeys: None,
                 hotkey_file: None,
                 mtm,
-                // Keep the unverified overlay path opt-in while native frame
-                // application is being checked independently.
-                indicators: if std::env::var_os("PANELETER_ENABLE_INDICATORS").is_some()
-                    && std::env::var_os("PANELETER_DISABLE_INDICATORS").is_none()
-                {
-                    Some(Indicators::new(mtm))
-                } else {
-                    None
-                },
+                indicators: indicators.then(|| Indicators::new(mtm)),
                 indicator_timer: None,
                 pending_snapshot: None,
             })
@@ -162,7 +160,23 @@ impl Session {
 
     /// Lays out the desktop by `file` in place of the layout file used before.
     pub fn use_layouts(&mut self, file: LayoutFile) {
+        let candidate = State::new(file.clone());
+        if let Err(problem) = candidate.validate_display_rules(&self.display_rules) {
+            tracing::warn!(%problem, "kept layout definitions referenced by display policies");
+            return;
+        }
         self.handle(Event::LayoutFileChanged(file));
+    }
+
+    pub fn use_display_rules(&mut self, rules: &paneleter_core::RulesFile) -> Result<(), String> {
+        let observations = self.rule_observations();
+        let effects = self.state.configure_display_rules(rules, &observations)?;
+        self.display_rules = rules.clone();
+        for effect in effects {
+            self.apply(effect);
+        }
+        self.sync_indicators();
+        Ok(())
     }
 
     /// Carries out a command, as the CLI asks.
@@ -614,6 +628,10 @@ impl Session {
         self.displays = displays(self.mtm);
         let displays = self.displays.clone();
         self.handle(Event::DisplaysChanged(displays));
+        let rules = self.display_rules.clone();
+        if let Err(problem) = self.use_display_rules(&rules) {
+            tracing::warn!(%problem,"could not refresh display policies");
+        }
     }
 
     fn id_of(&self, window: &Window) -> Option<WindowId> {

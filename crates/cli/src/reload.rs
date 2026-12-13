@@ -35,13 +35,21 @@ impl Reload {
         T: FromStr,
         T::Err: std::fmt::Display,
     {
+        self.take_with(read, str::parse::<T>)
+    }
+
+    pub fn take_with<T, E: std::fmt::Display>(
+        &mut self,
+        read: std::io::Result<String>,
+        parse: impl FnOnce(&str) -> Result<T, E>,
+    ) -> Outcome<T> {
         let problem = match read {
             Err(error) => format!("cannot be read: {error}"),
             Ok(text) if self.applied.as_ref() == Some(&text) => {
                 self.reported = None;
                 return Outcome::Same;
             }
-            Ok(text) => match text.parse() {
+            Ok(text) => match parse(&text) {
                 Ok(content) => {
                     self.applied = Some(text);
                     self.reported = None;

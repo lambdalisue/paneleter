@@ -29,4 +29,12 @@ stamp-check:
     tmp=$(mktemp -d) && cp Cargo.toml Cargo.lock "$tmp" && perl scripts/stamp-version.pl 0.0.0-ci "$tmp"
 
 # Everything CI runs.
-ci: fmt-check lint test stamp-check
+ci: fmt-check lint test stamp-check install-check
+
+# Build and install a user-owned macOS app and CLI without changing login startup.
+install-macos:
+    bash scripts/install-macos.sh
+
+# Exercise the signed app installer and interruption rollback only on macOS.
+install-check:
+    @if [[ "$(uname -s)" == Darwin ]]; then bash scripts/check-install-macos.sh; fi

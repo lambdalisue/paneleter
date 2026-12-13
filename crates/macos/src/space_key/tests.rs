@@ -101,6 +101,12 @@ fn observed_displays(shared: bool) -> Vec<paneleter_core::DisplayInfo> {
                 w: 1000,
                 h: 800,
             },
+            bounds: paneleter_core::Rect {
+                x: (id as i32 - 1) * 1000,
+                y: 0,
+                w: 1000,
+                h: 800,
+            },
             space: display_space(Some(if shared { 8 } else { id * 10 }), id as u32),
         })
         .collect()

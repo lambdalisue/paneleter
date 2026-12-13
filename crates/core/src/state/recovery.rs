@@ -97,10 +97,10 @@ impl State {
                     ),
                 ]);
                 for (key, value) in [
-                    ("position.x", s.frame.x),
-                    ("position.y", s.frame.y),
-                    ("size.width", s.frame.w),
-                    ("size.height", s.frame.h),
+                    ("position.x", s.bounds.x),
+                    ("position.y", s.bounds.y),
+                    ("size.width", s.bounds.w),
+                    ("size.height", s.bounds.h),
                     ("work_area.position.x", s.frame.x),
                     ("work_area.position.y", s.frame.y),
                     ("work_area.size.width", s.frame.w),
@@ -164,9 +164,8 @@ impl State {
         let mut blocked = BTreeSet::new();
         for action in plan.layouts {
             let allowed = self.screens.get(&action.display).is_some_and(|screen| {
-                self.file
-                    .display(&screen.name)
-                    .is_some_and(|entry| entry.layouts.contains(&action.layout))
+                self.family_for(action.display, &screen.name, screen.bounds)
+                    .contains(&action.layout)
             });
             if allowed {
                 self.screens

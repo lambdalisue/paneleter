@@ -25,6 +25,8 @@ pub struct DisplayInfo {
     pub name: String,
     /// The part of the display windows may use.
     pub frame: Rect,
+    /// Full display bounds, independent of menu bars and Dock.
+    pub bounds: Rect,
     /// The Space the display is showing.
     pub space: SpaceId,
 }
@@ -126,6 +128,7 @@ pub struct WindowStatus {
 #[derive(Debug, Clone)]
 struct Screen {
     name: String,
+    bounds: Rect,
     frame: Rect,
     /// The layout in effect, or `None` when no entry of the layout file
     /// applies to the display and paneleter leaves it alone.
@@ -159,6 +162,7 @@ struct Restore {
 /// each event into the effects the platform must carry out.
 pub struct State {
     file: LayoutFile,
+    families: BTreeMap<DisplayId, Vec<String>>,
     hotkeys: HotkeyFile,
     screens: BTreeMap<DisplayId, Screen>,
     /// The display each known Space belongs to.
@@ -177,6 +181,7 @@ impl State {
     pub fn new(file: LayoutFile) -> Self {
         State {
             file,
+            families: BTreeMap::new(),
             hotkeys: HotkeyFile::default(),
             screens: BTreeMap::new(),
             spaces: BTreeMap::new(),
@@ -219,11 +224,12 @@ impl State {
                 let previous = std::mem::take(&mut self.screens);
                 for info in displays {
                     let kept = previous.get(&info.id).and_then(|s| s.layout.clone());
-                    let layout = self.layout_for(&info.name, kept);
+                    let layout = self.layout_for(info.id, &info.name, info.bounds, kept);
                     self.screens.insert(
                         info.id,
                         Screen {
                             name: info.name,
+                            bounds: info.bounds,
                             frame: info.frame,
                             layout,
                             space: info.space,
@@ -231,6 +237,7 @@ impl State {
                     );
                     self.spaces.insert(info.space, info.id);
                 }
+                self.remap_windows(&self.file.clone(), &previous);
                 dirty.extend(self.spaces.keys().copied());
             }
             Event::SpaceShown { display, space } => {
@@ -325,13 +332,13 @@ impl State {
             Event::LayoutFileChanged(file) => {
                 let previous_file = std::mem::replace(&mut self.file, file);
                 let previous_screens = self.screens.clone();
-                let screens: Vec<(DisplayId, String, Option<String>)> = self
+                let screens: Vec<(DisplayId, String, Rect, Option<String>)> = self
                     .screens
                     .iter()
-                    .map(|(id, s)| (*id, s.name.clone(), s.layout.clone()))
+                    .map(|(id, s)| (*id, s.name.clone(), s.bounds, s.layout.clone()))
                     .collect();
-                for (id, name, kept) in screens {
-                    let layout = self.layout_for(&name, kept);
+                for (id, name, bounds, kept) in screens {
+                    let layout = self.layout_for(id, &name, bounds, kept);
                     if let Some(screen) = self.screens.get_mut(&id) {
                         screen.layout = layout;
                     }
@@ -407,13 +414,13 @@ impl State {
             Event::Request(Request::LayoutNext) => {
                 if let Some((_, space)) = self.focused_window()
                     && let Some((screen, _)) = self.layout_of_space(space)
-                    && let Some(entry) = self.file.display(&screen.name)
-                    && let Some(index) = entry
-                        .layouts
+                    && let Some(index) = self
+                        .family_for(self.spaces[&space], &screen.name, screen.bounds)
                         .iter()
                         .position(|name| Some(name) == screen.layout.as_ref())
                 {
-                    let next = entry.layouts[(index + 1) % entry.layouts.len()].clone();
+                    let family = self.family_for(self.spaces[&space], &screen.name, screen.bounds);
+                    let next = family[(index + 1) % family.len()].clone();
                     return self.handle(Event::Request(Request::LayoutUse(next)));
                 }
             }
@@ -496,8 +503,9 @@ impl State {
                 if let Some((_, space)) = self.focused_window()
                     && let Some(&display) = self.spaces.get(&space)
                     && let Some(screen) = self.screens.get(&display)
-                    && let Some(entry) = self.file.display(&screen.name)
-                    && entry.layouts.contains(&name)
+                    && self
+                        .family_for(display, &screen.name, screen.bounds)
+                        .contains(&name)
                 {
                     let previous_file = self.file.clone();
                     let previous_screens = self.screens.clone();
@@ -528,12 +536,85 @@ impl State {
     /// The layout to put in effect on the display called `name`: the one
     /// `kept` names while it is still listed for it, the first listed
     /// otherwise.
-    fn layout_for(&self, name: &str, kept: Option<String>) -> Option<String> {
-        let entry = self.file.display(name)?;
-        match kept {
-            Some(kept) if entry.layouts.contains(&kept) => Some(kept),
-            _ => entry.layouts.first().cloned(),
+    fn family_for(&self, id: DisplayId, name: &str, bounds: Rect) -> Vec<String> {
+        if let Some(family) = self.families.get(&id) {
+            return family.clone();
         }
+        if let Some(display) = self.file.display(name) {
+            return display.layouts.clone();
+        }
+        if !self
+            .file
+            .layouts
+            .values()
+            .any(|layout| layout.columns.is_some())
+            || bounds.w <= 0
+            || bounds.h <= 0
+        {
+            return Vec::new();
+        }
+        let names = if bounds.w < bounds.h {
+            vec!["portrait"]
+        } else if i64::from(bounds.w) >= 2 * i64::from(bounds.h) {
+            vec!["wide", "wide-center"]
+        } else {
+            vec!["standard", "standard-left", "standard-right"]
+        };
+        names.into_iter().map(String::from).collect()
+    }
+
+    fn layout_for(
+        &self,
+        id: DisplayId,
+        name: &str,
+        bounds: Rect,
+        kept: Option<String>,
+    ) -> Option<String> {
+        let family = self.family_for(id, name, bounds);
+        match kept {
+            Some(kept) if family.contains(&kept) => Some(kept),
+            _ => family.first().cloned(),
+        }
+    }
+
+    pub fn configure_display_rules(
+        &mut self,
+        rules: &crate::RulesFile,
+        observations: &crate::RuleObservations,
+    ) -> Result<Vec<Effect>, String> {
+        self.validate_display_rules(rules)?;
+        let families = rules.display_families(observations);
+        let previous = self.screens.clone();
+        self.families = families;
+        let selections: Vec<_> = self
+            .screens
+            .iter()
+            .map(|(&id, s)| (id, self.layout_for(id, &s.name, s.bounds, s.layout.clone())))
+            .collect();
+        for (id, layout) in selections {
+            self.screens.get_mut(&id).expect("known display").layout = layout;
+        }
+        self.remap_windows(&self.file.clone(), &previous);
+        let spaces: Vec<_> = self.spaces.keys().copied().collect();
+        Ok(spaces
+            .into_iter()
+            .flat_map(|space| self.lay_out(space))
+            .map(|(window, frame)| Effect::SetFrame { window, frame })
+            .collect())
+    }
+
+    pub fn validate_display_rules(&self, rules: &crate::RulesFile) -> Result<(), String> {
+        for rule in &rules.display_rules {
+            for layout in rule.layouts.iter().flatten() {
+                if !self.file.layouts.contains_key(layout) {
+                    return Err(format!(
+                        "unknown layout `{layout}` in display policy `{}`",
+                        rule.name
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn remap_windows(&mut self, old_file: &LayoutFile, previous: &BTreeMap<DisplayId, Screen>) {
@@ -778,7 +859,10 @@ impl State {
         let areas = layout.areas(self.file.grid, self.file.gap, screen.frame, &occupied);
         let mut changed = Vec::new();
         for (panel, stack) in stacks {
-            let frames = self.file.stack.cascade(areas[&panel], stack.len());
+            let Some(&area) = areas.get(&panel) else {
+                continue;
+            };
+            let frames = self.file.stack.cascade(area, stack.len());
             for ((_, window), frame) in stack.into_iter().zip(frames) {
                 if self.frames.get(&window) != Some(&frame) {
                     self.frames.insert(window, frame);

@@ -26,6 +26,13 @@ impl Recovery {
     }
     pub fn carry_out(&mut self, operation: Operation) -> Result<(), String> {
         match operation {
+            Operation::Ping => {}
+            Operation::Quit => {
+                self.autosave()?;
+                let mtm =
+                    objc2::MainThreadMarker::new().ok_or("shutdown must run on the main thread")?;
+                paneleter_macos::stop(mtm);
+            }
             Operation::Window(request) => self.session.borrow_mut().request(request),
             Operation::ApplyRules => {
                 let path = self
@@ -35,6 +42,7 @@ impl Recovery {
                 let rules: RulesFile = std::fs::read_to_string(path)
                     .map_err(|error| format!("{}: {error}", path.display()))?
                     .parse()?;
+                self.session.borrow_mut().use_display_rules(&rules)?;
                 let outcome = self.session.borrow_mut().apply_rules(&rules);
                 report(&path.display().to_string(), &outcome);
             }

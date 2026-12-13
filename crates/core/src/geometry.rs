@@ -94,11 +94,23 @@ impl Layout {
         }
         let cx = 2 * i64::from(frame.x) + i64::from(frame.w);
         let cy = 2 * i64::from(frame.y) + i64::from(frame.h);
+        let base_areas = self
+            .columns
+            .as_ref()
+            .map(|columns| columns.areas(gap, screen, &(0..self.panels.len()).collect(), false));
         self.panels
             .iter()
             .enumerate()
             .min_by_key(|(index, panel)| {
-                let area = to_pixels(Cells::of(panel), grid, gap, screen);
+                let area = match &base_areas {
+                    Some(areas) => *areas.get(index).unwrap_or(&Rect {
+                        x: 0,
+                        y: 0,
+                        w: 0,
+                        h: 0,
+                    }),
+                    None => to_pixels(Cells::of(panel), grid, gap, screen),
+                };
                 let left = 2 * i64::from(area.x);
                 let top = 2 * i64::from(area.y);
                 let right = left + 2 * i64::from(area.w);
@@ -120,6 +132,16 @@ impl Layout {
         screen: Rect,
         occupied: &BTreeSet<usize>,
     ) -> BTreeMap<usize, Rect> {
+        if let Some(columns) = &self.columns {
+            return columns.areas(
+                gap,
+                screen,
+                occupied,
+                self.panels
+                    .first()
+                    .is_some_and(|p| p.gravity == crate::Gravity::Down),
+            );
+        }
         self.grown_cells(grid, occupied)
             .into_iter()
             .map(|(index, cells)| (index, to_pixels(cells, grid, gap, screen)))

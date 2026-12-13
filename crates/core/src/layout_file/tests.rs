@@ -111,9 +111,9 @@ mod loading {
     }
 
     #[test]
-    fn at_least_one_layout_is_required() {
-        assert!(error("layouts = {}").contains("layouts"));
-        assert!(parse("").is_err());
+    fn empty_custom_layouts_use_the_standard_catalog() {
+        assert_eq!(parse("layouts = {}").unwrap().layouts.len(), 6);
+        assert_eq!(parse("").unwrap().layouts.len(), 6);
     }
 
     #[test]

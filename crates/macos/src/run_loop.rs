@@ -20,6 +20,24 @@ pub fn run(mtm: MainThreadMarker) {
     app.run();
 }
 
+/// Stops after the current callback has sent its final control reply.
+pub fn stop(mtm: MainThreadMarker) {
+    use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
+    use objc2_foundation::NSPoint;
+    let app = NSApplication::sharedApplication(mtm);
+    app.stop(None);
+    // The control callback is not an AppKit event. Wake nextEvent so run()
+    // observes the stop request without waiting for user interaction.
+    if let Some(event) = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+        NSEventType::ApplicationDefined, NSPoint::ZERO, NSEventModifierFlags::empty(), 0., 0, None, 0, 0, 0,
+    ) {
+        app.postEvent_atStart(&event, true);
+    }
+    if let Some(run_loop) = CFRunLoop::current() {
+        run_loop.wake_up();
+    }
+}
+
 type Handler = Box<dyn FnMut()>;
 
 /// Calls a handler on the current thread's run loop each time a file

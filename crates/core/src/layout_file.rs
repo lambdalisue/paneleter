@@ -5,6 +5,8 @@ use serde::Deserialize;
 
 use crate::error::{Error, invalid};
 
+mod columns;
+
 /// A loaded and validated layout file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LayoutFile {
@@ -44,6 +46,7 @@ pub struct Display {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     pub panels: Vec<Panel>,
+    pub(crate) columns: Option<columns::Columns>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -222,6 +225,17 @@ impl FromStr for LayoutFile {
     type Err = Error;
 
     fn from_str(src: &str) -> Result<Self, Self::Err> {
+        let root: toml::Value = toml::from_str(src)?;
+        let legacy = root.get("cols").is_some()
+            || root.get("rows").is_some()
+            || root.get("displays").is_some()
+            || root
+                .get("layouts")
+                .and_then(toml::Value::as_table)
+                .is_some_and(|layouts| layouts.values().any(toml::Value::is_array));
+        if !legacy {
+            return columns::parse(src);
+        }
         let raw: RawConfig = toml::from_str(src)?;
         let grid = Grid {
             cols: raw.cols,
@@ -358,7 +372,10 @@ fn validate_layout(
             gravity: panel.gravity.unwrap_or(gravity),
         });
     }
-    let layout = Layout { panels };
+    let layout = Layout {
+        panels,
+        columns: None,
+    };
     check_rivals(key, &layout, grid)?;
     Ok(layout)
 }

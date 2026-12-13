@@ -1,67 +1,112 @@
-use std::path::PathBuf;
-
 use super::*;
-
 fn parse(args: &[&str]) -> Result<Command, String> {
     Command::parse(args.iter().map(|arg| arg.to_string()))
 }
-
 #[test]
-fn daemon_starts_the_daemon_with_the_default_files() {
+fn daemon_keeps_omitted_options_distinct_from_explicit_overrides() {
     assert_eq!(
         parse(&["daemon"]),
-        Ok(Command::Daemon {
-            layouts: None,
-            hotkeys: None,
-            recovery: RecoveryOptions::default()
-        })
+        Ok(Command::Daemon(DaemonArgs::default()))
     );
+    let Command::Daemon(options) = parse(&[
+        "daemon",
+        "--no-indicators",
+        "--autosave-seconds",
+        "0",
+        "--no-apply-rules",
+    ])
+    .unwrap() else {
+        panic!("daemon")
+    };
+    let mut config: paneleter_core::DaemonConfig =
+        "indicators=true\nautosave_seconds=60\napply_rules=true"
+            .parse()
+            .unwrap();
+    options.apply_to(&mut config);
+    assert!(!config.indicators);
+    assert_eq!(config.autosave_seconds, 0);
+    assert!(!config.apply_rules);
 }
-
 #[test]
-fn daemon_takes_another_layout_file() {
-    assert_eq!(
-        parse(&["daemon", "--layouts", "/tmp/l.toml"]),
-        Ok(Command::Daemon {
-            layouts: Some(PathBuf::from("/tmp/l.toml")),
-            hotkeys: None,
-            recovery: RecoveryOptions::default(),
-        })
-    );
+fn daemon_accepts_file_and_recovery_options() {
+    let Command::Daemon(options) = parse(&[
+        "daemon",
+        "--config",
+        "config.toml",
+        "--layouts",
+        "layout.toml",
+        "--hotkeys",
+        "keys.toml",
+        "--restore",
+        "work",
+    ])
+    .unwrap() else {
+        panic!("daemon")
+    };
+    assert_eq!(options.config, Some("config.toml".into()));
+    assert_eq!(options.layouts, Some("layout.toml".into()));
+    assert_eq!(options.hotkeys, Some("keys.toml".into()));
+    assert_eq!(options.restore.as_deref(), Some("work"));
 }
-
 #[test]
-fn layouts_needs_a_path() {
-    assert_eq!(
-        parse(&["daemon", "--layouts"]),
-        Err("`--layouts` needs a path".into())
-    );
+fn missing_values_and_invalid_daemon_options_are_errors() {
+    for args in [
+        vec!["daemon", "--layouts"],
+        vec!["daemon", "--config"],
+        vec!["daemon", "--hotkeys"],
+        vec!["daemon", "--restore", "../work"],
+        vec!["daemon", "--autosave-seconds", "-1"],
+        vec!["daemon", "--autosave-seconds", "86401"],
+        vec!["daemon", "--verbose"],
+    ] {
+        assert!(parse(&args).is_err(), "{args:?}");
+    }
 }
-
 #[test]
-fn an_unknown_daemon_option_is_an_error() {
-    assert_eq!(
-        parse(&["daemon", "--verbose"]),
-        Err("`daemon` does not take `--verbose`".into())
-    );
+fn configuration_and_service_commands_do_not_go_to_the_daemon_socket() {
+    assert!(matches!(
+        parse(&["config", "init"]).unwrap(),
+        Command::Config {
+            action: ConfigAction::Init,
+            ..
+        }
+    ));
+    assert!(matches!(
+        parse(&["config", "check", "--config", "a.toml"]).unwrap(),
+        Command::Config {
+            action: ConfigAction::Check,
+            ..
+        }
+    ));
+    assert!(matches!(
+        parse(&["doctor", "--request-permissions"]).unwrap(),
+        Command::Doctor {
+            request_permissions: true,
+            ..
+        }
+    ));
+    assert!(matches!(
+        parse(&["service", "install", "--config", "a.toml"]).unwrap(),
+        Command::Service {
+            action: ServiceAction::Install,
+            ..
+        }
+    ));
+    assert!(matches!(
+        parse(&["service", "logs", "--follow"]).unwrap(),
+        Command::Service { follow: true, .. }
+    ));
+    assert!(parse(&["service", "stop", "--follow"]).is_err());
+    assert_eq!(parse(&["status"]), Ok(Command::Status));
 }
-
 #[test]
-fn any_other_words_are_a_command_for_the_daemon() {
+fn window_commands_are_validated_before_sending() {
     assert_eq!(
         parse(&["move", "display", "left"]),
         Ok(Command::Send("move display left".into()))
     );
+    assert!(parse(&["focus", "north"]).is_err());
 }
-
-#[test]
-fn a_command_is_checked_before_it_is_sent() {
-    assert_eq!(
-        parse(&["focus", "north"]),
-        Err("runs `focus north`, which names an unknown direction `north`".into())
-    );
-}
-
 #[test]
 fn help_and_version() {
     assert_eq!(parse(&[]), Ok(Command::Help));
@@ -71,34 +116,25 @@ fn help_and_version() {
 }
 
 #[test]
-fn daemon_takes_another_hotkey_file() {
-    assert_eq!(
-        parse(&["daemon", "--hotkeys", "/tmp/h.toml"]),
-        Ok(Command::Daemon {
-            layouts: None,
-            hotkeys: Some(PathBuf::from("/tmp/h.toml")),
-            recovery: RecoveryOptions::default(),
-        })
-    );
+fn a_login_definition_can_be_reviewed_without_installing_it() {
+    assert!(matches!(
+        parse(&["service", "install", "--dry-run"]).unwrap(),
+        Command::Service { dry_run: true, .. }
+    ));
+    assert!(parse(&["service", "stop", "--dry-run"]).is_err());
 }
 
 #[test]
-fn hotkeys_needs_a_path() {
-    assert_eq!(
-        parse(&["daemon", "--hotkeys"]),
-        Err("`--hotkeys` needs a path".into())
-    );
-}
-
-#[test]
-fn startup_restore_is_latest_by_default_and_can_be_disabled_or_named() {
-    for choice in ["latest", "none", "work"] {
-        let Command::Daemon { recovery, .. } = parse(&["daemon", "--restore", choice]).unwrap()
-        else {
-            panic!("daemon")
-        };
-        assert_eq!(recovery.restore, choice);
-    }
-    assert!(parse(&["daemon", "--restore", "../work"]).is_err());
-    assert!(parse(&["daemon", "--autosave-seconds", "-1"]).is_err());
+fn doctor_does_not_reinterpret_a_path_as_a_permission_request() {
+    let Command::Doctor {
+        options,
+        request_permissions,
+    } = parse(&["doctor", "--config", "--request-permissions"]).unwrap()
+    else {
+        panic!("doctor")
+    };
+    assert!(!request_permissions);
+    assert_eq!(options.config, Some("--request-permissions".into()));
+    assert!(parse(&["daemon", "--request-permissions"]).is_err());
+    assert!(parse(&["config", "init", "--no-indicators"]).is_err());
 }

@@ -44,6 +44,7 @@ fn display(id: DisplayId, name: &str, space: SpaceId) -> DisplayInfo {
         id,
         name: name.to_owned(),
         frame: SCREEN,
+        bounds: SCREEN,
         space,
     }
 }
@@ -1020,7 +1021,54 @@ fn an_initial_observed_frame_enables_center_placement_without_a_manual_move() {
 mod layout_remapping {
     use super::*;
 
-    const DAILY: &str = include_str!("../../../../examples/daily-use/layouts.toml");
+    const DAILY: &str = r#"# A shared 12x6 grid allows equal thirds, halves and 1:2:1 columns.
+cols = 12
+rows = 6
+gap = { outer = 20, inner = 16 }
+stack = { offset = 12, depth = 4 }
+navigation = { focus_cross_display = true, move_cross_display = false }
+
+[displays.wide]
+match = "DELL U4025QW"
+layouts = ["wide-3x2", "wide-3x2-center", "wide-2x2"]
+
+[displays.portrait]
+match = "DELL S2725QS"
+layouts = ["portrait-1x3", "portrait-1x2"]
+
+[layouts]
+wide-3x2 = [
+  { x = 0, y = 0, w = 4, h = 3, alias = "insert" },
+  { x = 4, y = 0, w = 4, h = 3, alias = "home" },
+  { x = 8, y = 0, w = 4, h = 3, alias = "pageup" },
+  { x = 0, y = 3, w = 4, h = 3, alias = "delete" },
+  { x = 4, y = 3, w = 4, h = 3, alias = "end" },
+  { x = 8, y = 3, w = 4, h = 3, alias = "pagedown" },
+]
+wide-3x2-center = [
+  { x = 0, y = 0, w = 3, h = 3, alias = "insert" },
+  { x = 3, y = 0, w = 6, h = 3, alias = "home" },
+  { x = 9, y = 0, w = 3, h = 3, alias = "pageup" },
+  { x = 0, y = 3, w = 3, h = 3, alias = "delete" },
+  { x = 3, y = 3, w = 6, h = 3, alias = "end" },
+  { x = 9, y = 3, w = 3, h = 3, alias = "pagedown" },
+]
+wide-2x2 = [
+  { x = 0, y = 0, w = 6, h = 3, alias = "insert" },
+  { x = 6, y = 0, w = 6, h = 3, alias = "pageup" },
+  { x = 0, y = 3, w = 6, h = 3, alias = "delete" },
+  { x = 6, y = 3, w = 6, h = 3, alias = "pagedown" },
+]
+portrait-1x3 = [
+  { x = 0, y = 0, w = 12, h = 2 },
+  { x = 0, y = 2, w = 12, h = 2 },
+  { x = 0, y = 4, w = 12, h = 2 },
+]
+portrait-1x2 = [
+  { x = 0, y = 0, w = 12, h = 3 },
+  { x = 0, y = 3, w = 12, h = 3 },
+]
+"#;
 
     fn daily() -> State {
         let mut state = State::new(DAILY.parse().unwrap());

@@ -83,6 +83,7 @@ pub fn displays(mtm: MainThreadMarker) -> Vec<DisplayInfo> {
                     .map(|(_, name, _, _)| name.clone())
                     .unwrap_or_default(),
                 frame,
+                bounds: display,
                 space: display_space(shown.get(&id).copied(), id),
             }
         })

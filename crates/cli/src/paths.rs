@@ -3,19 +3,16 @@ use std::path::PathBuf;
 
 /// The layout file the daemon reads unless told otherwise, or `None` when
 /// the environment names no home directory.
-#[cfg(any(test, target_os = "macos"))]
 pub fn layout_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     Some(directory(env)?.join("layouts.toml"))
 }
 
 /// The hotkey file the daemon reads unless told otherwise, or `None` when
 /// the environment names no home directory.
-#[cfg(any(test, target_os = "macos"))]
 pub fn hotkey_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     Some(directory(env)?.join("hotkeys.toml"))
 }
 
-#[cfg(any(test, target_os = "macos"))]
 fn directory(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |key: &str| env(key).filter(|value| !value.is_empty());
     let config = set("XDG_CONFIG_HOME")
@@ -24,12 +21,10 @@ fn directory(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     Some(config.join("paneleter"))
 }
 
-#[cfg(any(test, target_os = "macos"))]
 pub fn rules_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     Some(directory(env)?.join("rules.toml"))
 }
 
-#[cfg(any(test, target_os = "macos"))]
 pub fn snapshot_directory(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let set = |key: &str| env(key).filter(|value| !value.is_empty());
     let state = set("XDG_STATE_HOME")
@@ -40,6 +35,7 @@ pub fn snapshot_directory(env: impl Fn(&str) -> Option<OsString>) -> Option<Path
 
 /// Where the daemon listens for commands. Outside a per-user runtime
 /// directory, the user's name keeps two users' daemons apart.
+#[cfg(any(test, unix))]
 pub fn socket(env: impl Fn(&str) -> Option<OsString>) -> PathBuf {
     let set = |key: &str| env(key).filter(|value| !value.is_empty());
     if let Some(runtime) = set("XDG_RUNTIME_DIR") {
@@ -52,3 +48,7 @@ pub fn socket(env: impl Fn(&str) -> Option<OsString>) -> PathBuf {
 
 #[cfg(test)]
 mod tests;
+
+pub fn config_file(env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    Some(directory(env)?.join("config.toml"))
+}
