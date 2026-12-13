@@ -1,40 +1,59 @@
 # paneleter
 
-A window manager that places windows into panels drawn on a screen grid.
+A window manager that gives windows predictable places on each display.
 
-> [!NOTE]
-> paneleter is under active development. The daemon currently runs on macOS
-> and requires Accessibility permission.
+Paneleter provides layouts for wide, regular, and portrait displays, selected
+automatically by aspect ratio. Personal display rules choose which layouts a
+display can use; custom definitions describe columns and vertical panels using
+relative sizes.
 
-Divide the screen into a grid, mark rectangles of cells as numbered panels,
-and send windows to them:
+Hold the **activation key** (Alt by default) to reveal panels. Use its shortcuts
+to focus, move, or swap windows, or hold it while dropping a dragged window into
+a panel. Bindings refer to this configurable key as `mod`.
+
+An occupied panel expands downward into empty panels in its column, preserving
+its width and top edge. Adding a window below returns that space. Windows in
+one panel form a cascade; their original free frames remain available for
+release. Snapshots restore the chosen layouts and window assignments.
 
 ```toml
-cols = 3
-rows = 2
-gap = { outer = 20, inner = 16 }
+# layouts.toml: a custom layout, independent of display matching
+gravity = true
 
-[layouts]
-default = [
-  { x = 0, y = 0, w = 2, h = 2, alias = "main" },  # panel 1
-  { x = 2, y = 0, w = 1, h = 1 },                  # panel 2
-  { x = 2, y = 1, w = 1, h = 1 },                  # panel 3
+[layouts.work]
+columns = [
+  { weight = 2, panels = [{ weight = 1, alias = "main" }] },
+  { weight = 1, panels = [{ weight = 1 }, { weight = 1 }] },
 ]
 ```
 
-```sh
-paneleter place 2   # the window fills panels 2 and 3: panel 3 is empty
-paneleter place 3   # the first window shrinks back to panel 2
-paneleter place 3   # a third window cascades over the second in panel 3
-```
-
-An empty panel is borrowed by the occupied panel above it (its gravity is
-down), windows sharing a panel are offset so each one shows, and saving the
-file applies the new layout at once.
+See the [layout format](docs/spec/layout-file.md),
+[standard layouts and display policies](docs/spec/display-policies.md), and
+[activation-key interaction](docs/spec/interaction.md).
 
 ## Install
 
-Not released yet.
+Release packages are not available yet. On macOS, build and install from source
+inside `nix develop`:
+
+```sh
+just install-macos
+~/.local/bin/paneleter config init
+~/.local/bin/paneleter config check
+~/.local/bin/paneleter service install
+```
+
+This installs `~/Applications/Paneleter.app` and `~/.local/bin/paneleter`.
+Existing configuration is preserved. Add `~/.local/bin` to your `PATH` to use
+`paneleter` directly. Open Paneleter.app once and grant it Accessibility access
+in System Settings if needed, then check `paneleter status`.
+
+Use `PANELETER_APP_DIR` and `PANELETER_BIN_DIR` to select other install directories.
+Local builds use ad-hoc signing. Set `PANELETER_CODESIGN_IDENTITY` to an existing
+signing identity to use it instead. macOS may require Accessibility permission
+again after replacing an ad-hoc-signed build.
+See [desktop service](docs/spec/service.md) for starting, stopping, logs, and
+permission diagnostics.
 
 ## Usage
 
@@ -42,6 +61,9 @@ The daemon restores the latest saved layouts and placements by default and
 updates the snapshot every two seconds. Recovery does not launch applications.
 
 ```sh
+paneleter doctor                        # validate settings and permissions
+paneleter service status                # inspect login service
+paneleter service logs                  # inspect recent startup errors
 paneleter daemon                        # restore latest
 paneleter daemon --restore none         # start without recovery
 paneleter snapshot save work            # save the current arrangement
@@ -50,6 +72,7 @@ paneleter daemon --restore work         # use a named snapshot at startup
 paneleter rules apply                   # arrange windows matching rules.toml
 ```
 
+See [daemon configuration](docs/spec/daemon-config.md) for persistent settings.
 See [placement recovery](docs/spec/recovery.md) for matching rules, storage,
 and startup options. Snapshot JSON and handwritten TOML files share the rule evaluator.
 

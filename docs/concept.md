@@ -1,66 +1,66 @@
 # Concept
 
-This document describes what paneleter is for and the ideas every design
-decision rests on. It is rewritten in place as the concept evolves; decisions
-built on it are recorded as ADRs.
-
-## What it is
-
-paneleter is a window manager that places windows into **panels**. The user
-divides the screen into one grid (16 columns by 8 rows unless configured),
-and a layout marks rectangles of its cells as panels, numbered in order and
-optionally given an alias. A global hotkey or a CLI command sends the
-focused window to a panel; paneleter moves and resizes it there. paneleter
-binds the hotkeys a file of their own defines, kept apart from the layouts,
-and every action they trigger is also a CLI command, so a user may bind keys
-with paneleter or with a tool they already use. paneleter binds no key the
-user has not chosen; a settings app offers recommended bindings as presets
-that one button writes into the hotkey file.
-
-Two rules make a fixed set of panels feel fluid:
-
-- **Empty panels are borrowed by gravity.** An occupied panel grows in its
-  gravity direction (downward by default) over empty panels that span exactly
-  the same columns. With panels C above F, a window sent to C fills C and F
-  together; once a window is sent to F, the first window shrinks back to C.
-- **Windows in one panel stack.** They share the panel's frame, each offset a
-  little from the one behind it, so the user can see that more than one window
-  is there. Bringing a window to the front reorders the cascade.
-
-Gaps separate panels from each other and from the screen edge. Layouts live in
-a TOML file that is reloaded as soon as it is saved. The file may hold several
-named layouts on the same grid, and each display switches among the layouts
-assigned to it.
+Paneleter gives windows predictable places on each display. Users choose a
+layout, send windows to its panels, and move between those places with the
+keyboard or by dragging. Empty space below an occupied panel can extend its
+visible area without changing its width or top edge.
 
 ## Who it is for
 
-People who want windows to land in a few predictable places, chosen by them,
-rather than being tiled automatically by a tree — but who still want the
-layout to adapt when some of those places are empty.
+People who use a few familiar window arrangements and want to return to them
+without repeatedly positioning and resizing windows. A wide display, a regular
+display, and a portrait display can each have a suitable family of layouts.
+
+## The model
+
+A **layout** defines columns and the panels stacked vertically inside each
+column, using relative sizes. Panels do not overlap. A **panel assignment**
+records a window's place in that layout. Several windows can share one panel;
+they form a **stack** whose front window can be changed without splitting the
+panel. A **free window** has no assignment and remains under ordinary system
+control.
+
+An assignment and its visible area are distinct. An occupied panel can borrow
+consecutive empty panels below it in the same column. Assigning a window to one
+of those panels returns the borrowed space. Windows in a stack appear in a
+small cascade so the other windows remain discoverable.
+
+The configurable **activation key**, Alt by default, is the common entry point
+for interaction. Bindings refer to it as `mod`. Holding it reveals the current
+panels, combining it with a bound key runs an action, and holding it while
+dropping a dragged window assigns that window to the destination panel.
+
+## Configuration and state
+
+Layout definitions describe places, independent of particular displays.
+Display rules assign each display an ordered family of available layouts.
+Built-in definitions and fallback rules provide suitable choices by display
+aspect ratio; personal rules take precedence. Window rules place existing
+windows by their attributes.
+
+The selected layout, panel assignments, stack order, and original free-window
+frames are state. Snapshots preserve that state across daemon restarts. They
+are precise placement instructions evaluated through the same model as
+handwritten rules, with separate files and user operations.
 
 ## Principles
 
-- **The layout is computed, not remembered.** Where every window goes follows
-  from the panel definitions and which panels are occupied. That computation
-  is pure and platform-independent, and it is where the behaviour is tested.
-- **The platform layer is thin.** Each operating system contributes only what
-  it must: listing windows, reporting events, applying a frame, raising a
-  window. It never decides layout.
-- **paneleter moves windows of an existing window manager.** It does not
-  replace the system's window manager or compositor.
-- **The layout file is the only source of layouts.** Every way of editing a
-  layout ends in that file; only which of its layouts is in effect on each
-  display is kept at run time. An invalid file never disturbs the windows:
-  the last valid layouts stay in effect.
-- **Predictable over clever.** Borrowing follows one direction per panel, so
-  two panels never compete for the same empty space.
+- **Keep places predictable.** Occupancy changes may extend a panel downward,
+  but do not move its base location, renumber it, or change its column.
+- **Preserve content arrangement during automatic expansion.** Keep width and
+  the top edge fixed; gain visible content by extending the bottom edge.
+- **Remember intent; compute geometry.** Save the selected layout and window
+  assignments. Compute frames from those facts and the current work area.
+- **Give each fact one owner.** Definitions own layout geometry; display rules
+  own available layout families; runtime state owns the current selection.
+- **Keep decisions platform-independent.** The pure core decides placement;
+  platform adapters observe native state and carry out the resulting commands.
+- **Coexist with the system.** Paneleter moves existing windows, leaves native
+  workspaces and full screen to the OS, and releases windows moved by hand.
 
-## What it does not do
+## Boundaries
 
-- Tile windows automatically in a tree (as i3, yabai or AeroSpace do).
-- Replace the system's own window management. On macOS it leaves Spaces,
-  Mission Control and native full screen to the system, needs no change to
-  System Integrity Protection, and does not fight the user: a window moved by
-  hand is released from its panel rather than snapped back.
-- Act as a Wayland compositor. On Linux it drives compositors that expose an
-  IPC for moving windows, and X11 window managers through EWMH.
+Paneleter does not rearrange all windows into an automatically generated tree,
+replace the system window manager or compositor, or launch applications to
+satisfy a placement rule. Overlap belongs to windows within a panel's stack,
+not to competing panel definitions.

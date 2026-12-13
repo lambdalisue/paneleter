@@ -4,11 +4,16 @@
 talks to it. Every command below acts on the running daemon, and the same
 words, without `paneleter`, are what a binding in the hotkey file runs.
 
+See [daemon configuration](daemon-config.md) for persistent settings, setup,
+and validation, and [desktop service](service.md) for login startup and lifecycle
+commands. These local management commands do not act on the focused window.
+
 ## Running the daemon
 
 `paneleter daemon` starts the daemon; it reads the layout file and the
-hotkey file and keeps watching them. Any other command reports an error and
-exits with a non-zero status when no daemon is running.
+hotkey file and keeps watching them. Commands that act on the daemon report an error and
+exit with a non-zero status when no daemon is running. Local setup and service
+commands remain available without it.
 
 ## Acting on the focused window
 
@@ -16,35 +21,34 @@ The commands act on the window that has the focus and on the display it is
 on. When no managed window has the focus, a command that needs one does
 nothing.
 
-| Command | What it does |
-| --- | --- |
-| `toggle` | Places a free window at its center, or restores a placed window to its free frame |
-| `place --center` | Places the window in the panel at its center |
-| `place <panel>` | Sends the window to a panel, named by its number or alias |
-| `swap <direction>` | Exchanges the focused window with the front window in the neighboring panel |
-| `move <direction>` | Sends the window to the panel next to its own |
-| `move display <direction>` | Sends the window to the display next to its own |
-| `focus stack <next/previous>` | Focuses the next or previous window in the same panel |
-| `focus panel <panel>` | Focuses the front window in a panel, named by its number or alias |
-| `focus <direction>` | Focuses the window in the panel next to the focused one |
-| `focus display <direction>` | Focuses a window on the display next to the focused one |
-| `layout use <name>` | Puts one of the display's layouts in effect |
-| `layout next` | Switches to the next layout in the display's list, wrapping to the first |
+| Command                       | What it does                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| `toggle`                      | Places a free window at its center, or restores a placed window to its free frame |
+| `place --center`              | Places the window in the panel at its center                                      |
+| `place <panel>`               | Sends the window to a panel, named by its number or alias                         |
+| `swap <direction>`            | Exchanges the focused window with the front window in the neighboring panel       |
+| `move <direction>`            | Sends the window to the panel next to its own                                     |
+| `move display <direction>`    | Sends the window to the display next to its own                                   |
+| `focus stack <next/previous>` | Focuses the next or previous window in the same panel                             |
+| `focus panel <panel>`         | Focuses the front window in a panel, named by its number or alias                 |
+| `focus <direction>`           | Focuses the window in the panel next to the focused one                           |
+| `focus display <direction>`   | Focuses a window on the display next to the focused one                           |
+| `layout use <name>`           | Puts one of the display's layouts in effect                                       |
+| `layout next`                 | Switches to the next layout in the display's list, wrapping to the first          |
 
 A direction is `left`, `right`, `up` or `down`.
 
 A command that names a panel or layout the display does not have does
 nothing. `layout use` accepts only a layout listed for that display, and
 changes only which layout is in effect: the layout file is never written.
-`layout next` uses the same display and list.
+`layout next` uses the same display and the ordered family selected by its
+[display policy](display-policies.md).
 
 Changing layouts reassigns every placed window to a new panel, keeping
 existing stacks together. Each old panel prefers the new panels with the
-largest overlap in screen proportions, before gravity borrows empty panels.
-Unambiguous assignments are made first; ties then prefer fewer windows in
-the destination panel, followed by fewer windows in its row and column,
-then the first panel in layout order. Tied old panels are processed in
-layout order. Unplaced windows stay where they are. The same reassignment
+largest overlap in screen proportions, before downward expansion. Equally
+suitable destinations are balanced deterministically. See [panels](panels.md)
+for the assignment model. Unplaced windows stay where they are. The same reassignment
 applies when reloading a changed layout file.
 
 `focus panel` stays on the focused window's display and Space. An empty
@@ -63,7 +67,7 @@ An unplaced window uses the panel containing its center as the starting
 panel for `move` and `focus`. Directional focus also considers unplaced
 windows as destinations, using the panels at their centers, without
 assigning or moving those windows. `place --center` places it directly in that panel.
-These commands use the panels before any borrowing by gravity. A center
+Inferring a panel uses base areas, before downward expansion. A center
 in a gap or outside all panels selects the nearest panel; a tie selects
 the first panel in layout order. If the window's frame cannot be read,
 neither command moves it.
@@ -80,15 +84,11 @@ Panels lying beside the focused one come first; when there are none, the
 nearest panel anywhere in that direction is taken. Empty panels are skipped.
 Within a panel, the window in front is focused.
 
-A panel that overlaps the starting one lies in a direction when its centre
-does; for example, it lies to the right when its centre is right of the
-starting panel's centre.
-
 ## Moving between displays
 
 `move display` sends the window to the display next to its own in that
 direction, into the panel on the side it enters from — for `left`, a panel
-on the right edge of that display's grid — choosing the one nearest to where
+on the right side of that display's layout — choosing the one nearest to where
 the window was.
 
 `focus display` focuses the window that last had the focus on the display
@@ -97,8 +97,7 @@ is on a Space no longer shown, or none has been focused there yet, a window
 on the display's shown Space is selected instead. Empty displays are not
 focus destinations.
 
-A display that paneleter leaves alone, because no entry of the layout file
-applies to it, is not a destination.
+A display without a resolved layout family is not a destination.
 
 ## Moving within a stack
 
@@ -114,8 +113,10 @@ with only one window leaves the focus unchanged.
 window, it removes the panel assignment and restores the position and size
 recorded immediately before placement. Moving between panels or changing
 layouts keeps that original frame. Moving a window manually releases it;
-its next placement records its new free frame. Restoring a window reflows
-the other windows that shared its panel. If the original frame could not be
+its next placement records its new free frame. During a native drag, release is
+deferred until completion so an activation-key drop can preserve the original
+frame; see [panel interaction](interaction.md). Restoring a window reflows the
+other windows that shared its panel. If the original frame could not be
 read, a placed window stays assigned.
 
 ## Swapping windows

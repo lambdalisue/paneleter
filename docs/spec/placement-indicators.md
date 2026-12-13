@@ -1,7 +1,8 @@
 # Placement indicators
 
-On macOS, placement indicators are experimental and disabled by default.
-Start the daemon with `PANELETER_ENABLE_INDICATORS=1` to enable them.
+On macOS, placement indicators are enabled by default. Set `indicators = false`
+in [daemon configuration](daemon-config.md), or pass `--no-indicators`, to
+disable them. `--indicators` enables them for a particular run.
 
 When enabled, windows assigned to panels have an opaque colored outline with
 a dark contrast edge. The outline follows native rounded corners. Focused

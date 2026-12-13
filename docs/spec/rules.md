@@ -1,8 +1,8 @@
 # Placement rules
 
 A rule selects displays or existing windows by their attributes and describes
-an action for them. Display rules select layouts; window rules select display
-and panel destinations. Handwritten rules and snapshots become the same
+an action for them. Display rules assign available layout families and can select their active
+member; window rules select display and panel destinations. Handwritten rules and snapshots become the same
 internal rule representation and use the same evaluator and placement executor.
 Their files and user-facing operations remain separate; see
 [placement recovery](recovery.md).
@@ -24,6 +24,7 @@ compared as reported, without implicit case folding or Unicode normalization.
 | ----------------------------------------------- | ------ | --------------------------------------------------- |
 | `identifier`                                    | string | The platform's display identifier                   |
 | `name`                                          | string | The system-reported display name                    |
+| `aspect_ratio`                                  | number | Full logical width divided by height after rotation |
 | `orientation`                                   | string | `landscape`, `portrait`, or `square` after rotation |
 | `position.x`, `position.y`                      | number | Top-left position of the full display bounds        |
 | `size.width`, `size.height`                     | number | Full display size after rotation                    |
@@ -35,6 +36,8 @@ Orientation is derived from the full logical display bounds after rotation:
 `landscape` when width exceeds height, `portrait` when height exceeds width,
 and `square` when they are equal. It does not depend on the work area or the
 panel layout. An upside-down display keeps the same orientation classification.
+`aspect_ratio` uses these same bounds and is unavailable unless both dimensions
+are finite and positive. Neither value depends on the current work area.
 
 An identifier's lifetime follows the platform's guarantees. The rule system
 does not assume that every identifier survives reconnecting a display or
@@ -84,6 +87,7 @@ A condition uses exactly one comparison from the following table.
 | --------------------------------- | ------------------------------ | ------------------------------------------------------- |
 | `equals = VALUE`                  | string, finite number, boolean | Exact typed equality                                    |
 | `regex = PATTERN`                 | string                         | A regular expression matches some part of the attribute |
+| `at_least = MIN`                  | finite number                  | Numeric value greater than or equal to MIN              |
 | `range = [MIN, MAX]`              | two finite numbers             | Inclusive numeric range                                 |
 | `near = VALUE, tolerance = DELTA` | finite numbers                 | Inclusive range from `VALUE - DELTA` to `VALUE + DELTA` |
 
@@ -114,9 +118,13 @@ Cardinality is evaluated against the complete set of eligible targets, before
 rule precedence removes any target. A previous rule cannot make an ambiguous
 selector unique by claiming one of its candidates.
 
-Display rules may give their selected displays a layout. For each display,
-the first selecting rule that specifies a layout supplies that action. A display
-rule without a layout can still name a selector for window destinations.
+Display rules can assign a family with `layouts` and request a selection with
+`layout`. For each display, the first selecting personal rule with `layouts`
+supplies the complete family. Built-in fallback rules are considered afterward.
+Independently, the first selecting rule with `layout` supplies the explicit
+selection action when the rule set is applied. A selector with neither action
+can still name a window destination. These responsibilities are not merged with
+layout definitions. See [display policies](display-policies.md).
 
 For each window, the first selecting window rule supplies its complete placement
 action. Actions from later rules are not merged into it. If that action cannot
@@ -131,11 +139,14 @@ Changing a frame during application does not trigger another evaluation pass.
 Rules apply to currently existing, eligible managed windows; they do not launch
 applications, change keyboard focus, or switch Spaces.
 
-Display layout actions determine the layouts against which panel destinations
-are resolved. Layout definitions remain in the layout configuration; rules refer
+Personal display-family policies are active automatically, including when window
+rules are not enabled at startup. Policy reevaluation preserves a permitted
+selection. Explicitly applying a rule set additionally carries out its `layout`
+selection actions and window actions. The policy is resolved before selection
+and panel destinations, using the same frozen observation. Layout definitions remain in the layout configuration; rules refer
 to their names. A layout change remaps existing panel assignments using the same
 behaviour as an interactive layout change. Window destinations are then applied
-as a batch, so gravity and stacking account for the complete result.
+as a batch, so downward expansion and stacking account for the complete result.
 
 A window destination refers to a named display rule in the same rule set. That
 selector must select exactly one connected, managed display. If it selects none
@@ -146,7 +157,15 @@ candidates independently of which rule supplied that display's layout action.
 A missing layout, a layout not allowed for its display, an unavailable
 destination, or a panel absent from the resulting layout makes the dependent
 action unavailable. Unrelated valid actions can still
-be applied. Applying a window rule does not require the window to have focus or
+be applied. When a display's winning explicit layout-selection action fails,
+window destinations on that display are unavailable for that application; a
+panel number is not reinterpreted in the old active layout. Losing selection
+actions are ignored and cannot invalidate a destination. Without an explicit
+selection action, destinations use the currently active layout. Snapshot window
+actions additionally depend on their captured layout as described in
+[recovery](recovery.md).
+
+Applying a window rule does not require the window to have focus or
 to already belong to a panel.
 
 Windows not selected by a window rule keep their assignments. Their geometry
@@ -159,20 +178,21 @@ an unmatched window merely because its source is a snapshot.
 The handwritten file uses TOML. Its schema version is independent of the
 machine-managed snapshot format. Version 1 has these top-level fields:
 
-| Field           | Type            | Meaning                                                          |
-| --------------- | --------------- | ---------------------------------------------------------------- |
-| `version`       | integer         | Required; `1` for this format                                    |
-| `display_rules` | array of tables | Display selectors and optional layout actions; defaults to empty |
-| `window_rules`  | array of tables | Window selectors and placement actions; defaults to empty        |
+| Field           | Type            | Meaning                                                                      |
+| --------------- | --------------- | ---------------------------------------------------------------------------- |
+| `version`       | integer         | Required; `1` for this format                                                |
+| `display_rules` | array of tables | Display selectors, family policies, and selection actions; defaults to empty |
+| `window_rules`  | array of tables | Window selectors and placement actions; defaults to empty                    |
 
 Display rule fields:
 
-| Field       | Type                         | Meaning                                               |
-| ----------- | ---------------------------- | ----------------------------------------------------- |
-| `name`      | nonempty string              | Unique name for this display selector within the file |
-| `match`     | nonempty array of conditions | Conditions on display attributes                      |
-| `selection` | string                       | `all` or `unique`; defaults to `all`                  |
-| `layout`    | nonempty string              | Optional layout action                                |
+| Field       | Type                                    | Meaning                                                 |
+| ----------- | --------------------------------------- | ------------------------------------------------------- |
+| `name`      | nonempty string                         | Unique name for this display selector within the file   |
+| `match`     | nonempty array of conditions            | Conditions on display attributes                        |
+| `selection` | string                                  | `all` or `unique`; defaults to `all`                    |
+| `layouts`   | nonempty array of distinct layout names | Optional available family; its first member is initial  |
+| `layout`    | nonempty string                         | Optional explicit selection when applying this rule set |
 
 Window rule fields:
 
@@ -201,9 +221,10 @@ match = [
   { field = "name", equals = "DELL U4025QW" },
   { field = "orientation", equals = "landscape" },
   { field = "position.x", near = 0, tolerance = 32 },
-  { field = "size.width", range = [5000, 5200] },
+  { field = "aspect_ratio", at_least = 2 },
 ]
-layout = "wide-3x2"
+layouts = ["wide", "wide-center"]
+layout = "wide"
 
 [[display_rules]]
 name = "portrait"
@@ -213,7 +234,7 @@ match = [
   { field = "orientation", equals = "portrait" },
   { field = "position.x", range = [-2000, -1700] },
 ]
-layout = "portrait-1x3"
+layouts = ["portrait"]
 
 [[window_rules]]
 name = "safari-documents"
@@ -239,7 +260,10 @@ panel = 2
 Invalid syntax, unknown schema versions, unknown structural keys, duplicate
 names, missing references to display rules, empty selectors, unknown common
 attribute paths, invalid comparison operands, and invalid regular expressions
-reject the whole file before any action is applied. Operator types must agree
+reject the whole file before any action is applied. Family names must resolve
+in the layout catalog. A `layout` supplied together with `layouts` must belong
+to that family. A selection-only action is checked against the target's resolved
+family at application time. Operator types must agree
 with known attribute types.
 
 An OS metadata key can be structurally valid but unavailable. If its type is
@@ -250,6 +274,9 @@ runtime destination failures do not turn a condition into a wildcard.
 Applying rules reports which actions were applied or skipped and the reasons
 for skipped actions. Diagnostics identify the source and rule name or position.
 A failed load or reload leaves the current layouts and placements intact.
+Rule files are watched for display-policy changes; this never automatically
+reapplies their window or explicit layout-selection actions. `rules apply` and
+the startup `apply_rules` option request those actions.
 
 ## Snapshots
 
@@ -270,9 +297,6 @@ Additional captured actions preserve stack order and the original free frame;
 they are optional in the common internal model and use ordinary placement
 behaviour when omitted.
 
-## Existing configuration compatibility
-
-The earlier unversioned `[[rules]]` file form remains readable. Its application,
-title, and literal display-name conditions are normalized into these same
-selectors and actions. New configuration should use the version-1 format above.
-An empty file remains a valid empty rule set.
+An empty handwritten file is a valid empty rule set; built-in display policies
+remain available. Machine snapshots carry selection-only display actions, not
+family definitions, so recovery cannot broaden the available layouts.

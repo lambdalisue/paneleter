@@ -9,7 +9,9 @@ it.
 paneleter reads `paneleter/hotkeys.toml` in the same directory as the layout
 file. The daemon takes another path with `--hotkeys`.
 
-Without the file, paneleter binds no keys.
+Without the file, paneleter registers no command shortcuts. Observing the
+activation key for panel discovery and drag placement is independent of that
+file; see [panel interaction](interaction.md).
 
 ## Loading and reloading
 
@@ -28,23 +30,25 @@ and left unbound; the other bindings still take effect.
 
 ```toml
 [bindings]
-"cmd-alt-1" = "place 1"
-"cmd-alt-2" = "place 2"
-"cmd-alt-3" = "place 3"
-"cmd-alt-m" = "place main"
-"alt-left" = "focus left"
-"ctrl-alt-left" = "focus display left"
-"alt-shift-left" = "move left"
-"ctrl-alt-shift-left" = "move display left"
-"cmd-alt-shift-w" = "layout use work"
-"cmd-alt-shift-f" = "layout use focus"
+"mod-h" = "focus left"
+"mod-j" = "focus down"
+"mod-k" = "focus up"
+"mod-l" = "focus right"
+"ctrl-mod-h" = "move left"
+"shift-mod-h" = "swap left"
+"mod-left" = "focus display left"
+"ctrl-mod-left" = "move display left"
+"mod-n" = "focus stack next"
+"mod-p" = "focus stack previous"
+"ctrl-mod-space" = "layout next"
+"ctrl-mod-return" = "toggle"
 ```
 
 ## Top level
 
-| Key | Type | Default | Meaning |
-| --- | --- | --- | --- |
-| `bindings` | table of commands | empty | Hotkeys, each mapped to the command it runs |
+| Key        | Type              | Default | Meaning                                     |
+| ---------- | ----------------- | ------- | ------------------------------------------- |
+| `bindings` | table of commands | empty   | Hotkeys, each mapped to the command it runs |
 
 The same bindings apply whatever layout is in effect.
 
@@ -57,7 +61,9 @@ Each key of `bindings` is a hotkey, and its value is the command it runs.
 A hotkey is one or more modifiers and one key, joined by `-`, in lower case.
 The modifiers may come in any order, and the key comes last.
 
-- Modifiers: `ctrl`, `alt`, `shift` and `super`. `cmd` is another name for
+- `mod` resolves to the activation key in daemon configuration. It names a
+  held modifier, not a sequential leader key.
+- Physical logical modifiers: `ctrl`, `alt`, `shift` and `super`. `cmd` is another name for
   `super`, and `opt` another name for `alt`, as they are labelled on a Mac.
   `super` is the Windows key on Windows.
 - Keys: the letters `a` to `z` and the digits `0` to `9`, named by the
@@ -68,7 +74,11 @@ The modifiers may come in any order, and the key comes last.
 A hotkey needs at least one modifier other than `shift`, unless its key is a
 function key, so that a binding never takes a key away from typing. Two
 bindings of the same modifiers and key, however they are written, are an
-error.
+error. Resolution of `mod` happens before duplicate checks and typing-safety
+checks. Repeated modifiers collapse into one; `ctrl-mod-h` with Ctrl as the
+activation key collides with `mod-h`. A failed reload keeps the previous
+bindings. Changing the activation key requires validating all resolved bindings
+at daemon startup, not silently dropping collisions.
 
 ### The command
 
