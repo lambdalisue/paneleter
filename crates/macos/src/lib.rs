@@ -27,6 +27,8 @@ mod indicators;
 #[cfg(target_os = "macos")]
 mod observer;
 #[cfg(target_os = "macos")]
+mod pointer;
+#[cfg(target_os = "macos")]
 mod run_loop;
 #[cfg(target_os = "macos")]
 mod session;
@@ -51,6 +53,8 @@ pub use key_codes::*;
 #[cfg(target_os = "macos")]
 pub use observer::*;
 pub use own_frames::*;
+#[cfg(target_os = "macos")]
+pub use pointer::*;
 #[cfg(target_os = "macos")]
 pub use run_loop::*;
 #[cfg(target_os = "macos")]

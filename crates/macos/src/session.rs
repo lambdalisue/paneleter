@@ -23,8 +23,8 @@ use crate::indicators::{BorderTarget, Indicators};
 use crate::spaces::{window_number, window_spaces};
 use crate::window_info::on_screen_windows;
 use crate::{
-    Change, DisplayWatch, HotkeyError, Hotkeys, Observer, OwnFrames, Window, activate,
-    application_windows, applications, displays, focused_window, frontmost_application,
+    Change, DisplayWatch, HotkeyError, Hotkeys, Observer, OwnFrames, PointerWatch, Window,
+    activate, application_windows, applications, displays, focused_window, frontmost_application,
     shown_space, window_space,
 };
 
@@ -48,6 +48,10 @@ pub struct Session {
     indicators: Option<Indicators>,
     indicator_timer: Option<Retained<NSTimer>>,
     pending_snapshot: Option<paneleter_core::Snapshot>,
+    pointer: Option<PointerWatch>,
+    pointer_down: bool,
+    /// The windows reported as dragged since the pointer button went down.
+    dragging: Vec<WindowId>,
 }
 
 struct Known {
@@ -84,6 +88,9 @@ impl Session {
                 indicators: indicators.then(|| Indicators::new(mtm, borders.clone())),
                 indicator_timer: None,
                 pending_snapshot: None,
+                pointer: None,
+                pointer_down: false,
+                dragging: Vec::new(),
             })
         });
         {
@@ -111,6 +118,14 @@ impl Session {
                     NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block)
                 });
             }
+            let weak = Rc::downgrade(&session);
+            this.pointer = PointerWatch::new(move |pressed| {
+                if let Some(session) = weak.upgrade()
+                    && let Ok(mut session) = session.try_borrow_mut()
+                {
+                    session.pointer(pressed);
+                }
+            });
             let weak = Rc::downgrade(&session);
             this.display_watch = DisplayWatch::new(move || {
                 if let Some(session) = weak.upgrade()
@@ -554,6 +569,7 @@ impl Session {
 
     fn close(&mut self, id: WindowId) {
         self.windows.retain(|known| known.id != id);
+        self.dragging.retain(|dragged| *dragged != id);
         self.own.forget(&id);
         self.handle(Event::WindowClosed { window: id });
     }
@@ -569,13 +585,28 @@ impl Session {
         if self.own.is_own(&id, frame) {
             return;
         }
-        // The window is released first, so the core does not send it into a
-        // panel on the Space the user dragged it to.
+        // A move while the pointer button is down is the user dragging the
+        // window, whose release the core holds until the button comes up.
+        if self.pointer_down && !self.dragging.contains(&id) {
+            self.dragging.push(id);
+            self.handle(Event::WindowDragStarted { window: id });
+        }
+        // The move is reported first, so the core does not send the window
+        // into a panel on the Space the user dragged it to.
         self.handle(Event::WindowMoved { window: id, frame });
         let space = self.space_of(window, Some(frame));
         if space != self.windows[index].space {
             self.windows[index].space = space;
             self.handle(Event::WindowSpaceChanged { window: id, space });
+        }
+    }
+
+    fn pointer(&mut self, pressed: bool) {
+        self.pointer_down = pressed;
+        if !pressed {
+            for window in std::mem::take(&mut self.dragging) {
+                self.handle(Event::WindowDragEnded { window });
+            }
         }
     }
 

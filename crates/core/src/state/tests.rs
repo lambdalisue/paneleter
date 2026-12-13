@@ -234,6 +234,122 @@ mod moved_by_hand {
     }
 }
 
+mod dragged_by_hand {
+    use super::*;
+
+    fn moved(state: &mut State, window: u64, frame: Rect) -> Vec<Effect> {
+        state.handle(Event::WindowMoved {
+            window: WindowId(window),
+            frame,
+        })
+    }
+
+    fn drag_started(state: &mut State, window: u64) -> Vec<Effect> {
+        state.handle(Event::WindowDragStarted {
+            window: WindowId(window),
+        })
+    }
+
+    fn drag_ended(state: &mut State, window: u64) -> Vec<Effect> {
+        state.handle(Event::WindowDragEnded {
+            window: WindowId(window),
+        })
+    }
+
+    fn panel_of(state: &State, window: u64) -> Option<usize> {
+        state
+            .window_statuses()
+            .into_iter()
+            .find(|status| status.window == WindowId(window))
+            .and_then(|status| status.panel)
+    }
+
+    #[test]
+    fn a_move_during_a_drag_keeps_the_panel() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        drag_started(&mut state, 2);
+        assert_eq!(moved(&mut state, 2, rect(100, 100, 500, 400)), []);
+        assert_eq!(panel_of(&state, 2), Some(3));
+    }
+
+    #[test]
+    fn a_drag_that_moved_releases_the_window_when_it_ends() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        drag_started(&mut state, 2);
+        moved(&mut state, 2, rect(100, 100, 500, 400));
+        assert_eq!(drag_ended(&mut state, 2), [set(1, rect(600, 0, 600, 900))]);
+        assert_eq!(panel_of(&state, 2), None);
+    }
+
+    #[test]
+    fn a_drag_that_never_moved_keeps_the_panel() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        drag_started(&mut state, 1);
+        assert_eq!(drag_ended(&mut state, 1), []);
+        assert_eq!(panel_of(&state, 1), Some(2));
+    }
+
+    #[test]
+    fn the_dragged_window_is_left_alone_until_the_drag_ends() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        drag_started(&mut state, 1);
+        assert_eq!(
+            state.handle(Event::WindowClosed {
+                window: WindowId(2)
+            }),
+            []
+        );
+        assert_eq!(drag_ended(&mut state, 1), [set(1, rect(600, 0, 600, 900))]);
+    }
+
+    #[test]
+    fn a_drag_to_another_space_takes_effect_when_it_ends() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        let other = SpaceId(11);
+        state.handle(Event::SpaceShown {
+            display: MAIN,
+            space: other,
+        });
+        drag_started(&mut state, 2);
+        moved(&mut state, 2, rect(100, 100, 500, 400));
+        assert_eq!(
+            state.handle(Event::WindowSpaceChanged {
+                window: WindowId(2),
+                space: other,
+            }),
+            []
+        );
+        assert_eq!(state.window_space(WindowId(2)), Some(SPACE));
+        assert_eq!(drag_ended(&mut state, 2), [set(1, rect(600, 0, 600, 900))]);
+        assert_eq!(state.window_space(WindowId(2)), Some(other));
+        assert_eq!(panel_of(&state, 2), None);
+    }
+
+    #[test]
+    fn a_window_closed_during_its_drag_ends_the_drag() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        drag_started(&mut state, 2);
+        assert_eq!(
+            state.handle(Event::WindowClosed {
+                window: WindowId(2)
+            }),
+            [set(1, rect(600, 0, 600, 900))]
+        );
+        assert_eq!(drag_ended(&mut state, 2), []);
+    }
+}
+
 mod layouts {
     use super::*;
 

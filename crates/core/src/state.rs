@@ -76,6 +76,16 @@ pub enum Event {
         window: WindowId,
         space: SpaceId,
     },
+    /// The user started dragging the window with the pointer. Until the
+    /// drag ends, its moves and Space changes are held back, so the drop can
+    /// still decide what happens to its panel.
+    WindowDragStarted {
+        window: WindowId,
+    },
+    /// The pointer was released, ending the window's drag.
+    WindowDragEnded {
+        window: WindowId,
+    },
     LayoutFileChanged(LayoutFile),
     HotkeyFileChanged(HotkeyFile),
     /// A bound hotkey was pressed.
@@ -150,6 +160,14 @@ struct Window {
     placed: u64,
     frame: Option<Rect>,
     restore: Option<Restore>,
+    drag: Option<Drag>,
+}
+
+/// What happened to a window while the user held it.
+#[derive(Debug, Clone, Copy, Default)]
+struct Drag {
+    moved: bool,
+    space: Option<SpaceId>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -219,6 +237,7 @@ impl State {
         let mut dirty = BTreeSet::new();
         let mut focus = None;
         let mut effects: BTreeMap<WindowId, Rect> = BTreeMap::new();
+        let mut earlier = Vec::new();
         match event {
             Event::DisplaysChanged(displays) => {
                 let previous = std::mem::take(&mut self.screens);
@@ -264,6 +283,7 @@ impl State {
                         placed: 0,
                         frame: None,
                         restore: None,
+                        drag: None,
                     },
                 );
             }
@@ -303,14 +323,40 @@ impl State {
             Event::WindowMoved { window, frame } => {
                 if let Some(moved) = self.windows.get_mut(&window) {
                     moved.frame = Some(frame);
-                    if moved.panel.take().is_some() {
+                    if let Some(drag) = &mut moved.drag {
+                        drag.moved = true;
+                    } else if moved.panel.take().is_some() {
                         moved.restore = None;
                         self.frames.remove(&window);
                         dirty.insert(moved.space);
                     }
                 }
             }
+            Event::WindowDragStarted { window } => {
+                if let Some(dragged) = self.windows.get_mut(&window) {
+                    dragged.drag = Some(Drag::default());
+                }
+            }
+            Event::WindowDragEnded { window } => {
+                let Some(dragged) = self.windows.get_mut(&window) else {
+                    return Vec::new();
+                };
+                let Some(drag) = dragged.drag.take() else {
+                    return Vec::new();
+                };
+                dirty.insert(dragged.space);
+                if let (true, Some(frame)) = (drag.moved, dragged.frame) {
+                    earlier.extend(self.handle(Event::WindowMoved { window, frame }));
+                }
+                if let Some(space) = drag.space {
+                    earlier.extend(self.handle(Event::WindowSpaceChanged { window, space }));
+                }
+            }
             Event::WindowSpaceChanged { window, space } => {
+                if let Some(drag) = self.windows.get_mut(&window).and_then(|w| w.drag.as_mut()) {
+                    drag.space = Some(space);
+                    return Vec::new();
+                }
                 if let Some(moved) = self.windows.get_mut(&window) {
                     dirty.insert(moved.space);
                     dirty.insert(space);
@@ -526,9 +572,13 @@ impl State {
         for space in dirty {
             effects.extend(self.lay_out(space));
         }
-        effects
+        earlier
             .into_iter()
-            .map(|(window, frame)| Effect::SetFrame { window, frame })
+            .chain(
+                effects
+                    .into_iter()
+                    .map(|(window, frame)| Effect::SetFrame { window, frame }),
+            )
             .chain(focus.map(|window| Effect::Focus { window }))
             .collect()
     }
@@ -864,6 +914,10 @@ impl State {
             };
             let frames = self.file.stack.cascade(area, stack.len());
             for ((_, window), frame) in stack.into_iter().zip(frames) {
+                // Left unrecorded, so the frame is sent once the drag ends.
+                if self.windows[&window].drag.is_some() {
+                    continue;
+                }
                 if self.frames.get(&window) != Some(&frame) {
                     self.frames.insert(window, frame);
                     changed.push((window, frame));
