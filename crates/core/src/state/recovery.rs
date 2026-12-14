@@ -164,7 +164,7 @@ impl State {
         let mut blocked = BTreeSet::new();
         for action in plan.layouts {
             let allowed = self.screens.get(&action.display).is_some_and(|screen| {
-                self.family_for(action.display, &screen.name, screen.bounds)
+                self.family_for(action.display, screen.bounds)
                     .contains(&action.layout)
             });
             if allowed {

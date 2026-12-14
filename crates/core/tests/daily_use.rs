@@ -1,12 +1,11 @@
 use paneleter_core::{HotkeyFile, LayoutFile};
 
 #[test]
-fn daily_use_settings_use_the_standard_catalog_without_hardware_matching() {
+fn daily_use_settings_use_the_standard_catalog() {
     let file: LayoutFile = include_str!("../../../examples/daily-use/layouts.toml")
         .parse()
         .unwrap();
     assert_eq!(file.layouts.len(), 6);
-    assert!(file.displays.is_empty());
 }
 
 #[test]

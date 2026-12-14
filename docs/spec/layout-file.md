@@ -17,7 +17,9 @@ Saving a valid file reloads the definitions and reapplies affected layouts.
 Invalid syntax, unknown keys, invalid names, or invalid proportions reject the
 file and leave the last valid definitions and window assignments in effect.
 A catalog change that would leave an active display policy referring to a
-missing layout is rejected as well.
+missing layout is rejected as well. A file in the earlier grid format, which
+placed panels on cells and chose layouts per display, is rejected with a
+message to write each layout as `columns` and `rows` weights.
 
 ## Format
 

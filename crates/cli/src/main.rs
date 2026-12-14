@@ -79,9 +79,7 @@ fn main() -> ExitCode {
             args::ConfigAction::Init => settings::initialize(&options, |key| std::env::var_os(key)),
             args::ConfigAction::Check => settings::load(&options, |key| std::env::var_os(key))
                 .and_then(|loaded| {
-                    for warning in settings::validate(&loaded)? {
-                        eprintln!("warning: {warning}");
-                    }
+                    settings::validate(&loaded)?;
                     println!("configuration is valid");
                     Ok(())
                 }),
@@ -152,9 +150,7 @@ fn retire_legacy_agent() {}
 
 fn doctor(options: args::DaemonArgs, request_permissions: bool) -> Result<(), String> {
     let loaded = settings::load(&options, |key| std::env::var_os(key))?;
-    for warning in settings::validate(&loaded)? {
-        eprintln!("warning: {warning}");
-    }
+    settings::validate(&loaded)?;
     println!("configuration: valid");
     if let Some(path) = loaded.config_path {
         println!("config: {}", path.display());

@@ -1,9 +1,7 @@
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::Rect;
-
-// Integer bounds remain an internal navigation coordinate system. Actual frames
-// are distributed directly from weights, without quantizing their proportions.
-const EXTENT: u32 = 1 << 24;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Weight(u64);
@@ -89,12 +87,18 @@ struct WeightedPanel {
 #[serde(default, deny_unknown_fields)]
 struct File {
     #[serde(deserialize_with = "parse_gap")]
-    gap: RawGap,
+    gap: Gap,
     stack: RawStack,
     navigation: Navigation,
     layouts: BTreeMap<String, Definition>,
 }
-fn parse_gap<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<RawGap, D::Error> {
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawStack {
+    offset: Option<u32>,
+    depth: Option<u32>,
+}
+fn parse_gap<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Gap, D::Error> {
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct PartialGap {
@@ -108,21 +112,21 @@ fn parse_gap<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<RawGap
         Sides(PartialGap),
     }
     Ok(match Value::deserialize(deserializer)? {
-        Value::Both(n) => RawGap::Both(n),
-        Value::Sides(s) => RawGap::Sides(RawSides {
+        Value::Both(n) => Gap { outer: n, inner: n },
+        Value::Sides(s) => Gap {
             outer: s.outer.unwrap_or(20),
             inner: s.inner.unwrap_or(16),
-        }),
+        },
     })
 }
 
 impl Default for File {
     fn default() -> Self {
         Self {
-            gap: RawGap::Sides(RawSides {
+            gap: Gap {
                 outer: 20,
                 inner: 16,
-            }),
+            },
             stack: RawStack::default(),
             navigation: Navigation::default(),
             layouts: BTreeMap::new(),
@@ -140,7 +144,7 @@ fn sum(weights: impl Iterator<Item = f64>) -> Result<f64, Error> {
     Ok(sum)
 }
 impl Columns {
-    fn layout(self, gravity: Gravity) -> Result<Layout, Error> {
+    fn layout(self) -> Result<Layout, Error> {
         let width = sum(self.columns.iter().map(|c| c.weight.value()))?;
         let mut panels = Vec::new();
         let mut numbering = Vec::new();
@@ -175,7 +179,6 @@ impl Columns {
                     w: end_x - x,
                     h: end_y - y,
                     alias: panel.alias.clone(),
-                    gravity,
                 });
                 top = bottom;
             }
@@ -186,7 +189,7 @@ impl Columns {
         let panels = numbered.into_iter().map(|(_, panel)| panel).collect();
         Ok(Layout {
             panels,
-            columns: Some(self),
+            columns: self,
         })
     }
     fn indexed(&self) -> Vec<(usize, usize, f64, f64)> {
@@ -280,7 +283,6 @@ fn spans(start: i32, length: i32, gap: Gap, weights: impl Iterator<Item = f64>) 
 }
 pub(super) fn parse(text: &str) -> Result<LayoutFile, Error> {
     let raw: File = toml::from_str(text)?;
-    let gravity = Gravity::Down;
     let mut layouts = BTreeMap::new();
     const THREE: &[[&str; 2]] = &[
         ["insert", "delete"],
@@ -314,7 +316,7 @@ pub(super) fn parse(text: &str) -> Result<LayoutFile, Error> {
                 .collect(),
             rows: vec![Weight(1f64.to_bits()); rows],
         };
-        layouts.insert(name.to_owned(), definition.columns()?.layout(gravity)?);
+        layouts.insert(name.to_owned(), definition.columns()?.layout()?);
     }
     for (name, definition) in raw.layouts {
         check_name("layouts", &name)?;
@@ -324,15 +326,8 @@ pub(super) fn parse(text: &str) -> Result<LayoutFile, Error> {
                 format!("`{name}` is a reserved built-in layout"),
             ));
         }
-        layouts.insert(name, definition.columns()?.layout(gravity)?);
+        layouts.insert(name, definition.columns()?.layout()?);
     }
-    let gap = match raw.gap {
-        RawGap::Both(n) => Gap { outer: n, inner: n },
-        RawGap::Sides(s) => Gap {
-            outer: s.outer,
-            inner: s.inner,
-        },
-    };
     let stack = Stack {
         offset: raw.stack.offset.unwrap_or(12),
         depth: raw.stack.depth.unwrap_or(4),
@@ -341,16 +336,9 @@ pub(super) fn parse(text: &str) -> Result<LayoutFile, Error> {
         return Err(invalid("stack.depth", "must be 1 or more"));
     }
     Ok(LayoutFile {
-        grid: Grid {
-            cols: EXTENT,
-            rows: EXTENT,
-        },
-        gravity,
-        gap,
+        gap: raw.gap,
         stack,
         navigation: raw.navigation,
-        displays: BTreeMap::new(),
         layouts,
-        warnings: Vec::new(),
     })
 }
