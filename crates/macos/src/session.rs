@@ -15,15 +15,16 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSNotification, NSNotificationName, NSObjectProtocol, NSTimer};
 use paneleter_core::{
-    DisplayId, DisplayInfo, Effect, Event, Hotkey, HotkeyFile, LayoutFile, Rect, Request, SpaceId,
-    State, WindowId,
+    DisplayId, DisplayInfo, Effect, Event, Hotkey, HotkeyFile, LayoutFile, Point, Rect, Request,
+    SpaceId, State, WindowId,
 };
 
 use crate::indicators::{BorderTarget, Indicators};
+use crate::panel_overlay::PanelOverlay;
 use crate::spaces::{window_number, window_spaces};
 use crate::window_info::on_screen_windows;
 use crate::{
-    Change, DisplayWatch, HotkeyError, Hotkeys, Observer, OwnFrames, PointerWatch, Window,
+    Change, DisplayWatch, HotkeyError, Hotkeys, Input, InputWatch, Observer, OwnFrames, Window,
     activate, application_windows, applications, displays, focused_window, frontmost_application,
     shown_space, window_space,
 };
@@ -48,8 +49,15 @@ pub struct Session {
     indicators: Option<Indicators>,
     indicator_timer: Option<Retained<NSTimer>>,
     pending_snapshot: Option<paneleter_core::Snapshot>,
-    pointer: Option<PointerWatch>,
+    input: Option<InputWatch>,
     pointer_down: bool,
+    /// Where the pointer last was during a drag.
+    pointer_at: Option<Point>,
+    activation_held: bool,
+    /// The window paneleter itself moves with the pointer, grabbed anywhere
+    /// with the activation key held.
+    grab: Option<Grab>,
+    overlay: PanelOverlay,
     /// The windows reported as dragged since the pointer button went down.
     dragging: Vec<WindowId>,
 }
@@ -59,6 +67,18 @@ struct Known {
     window: Window,
     space: SpaceId,
     number: Option<u32>,
+    /// The frame last seen, to tell a move from a resize that also moves.
+    frame: Option<Rect>,
+}
+
+struct Grab {
+    window: WindowId,
+    /// The window frame when the pointer was pressed.
+    origin: Rect,
+    /// Where the pointer was pressed.
+    start: Point,
+    /// The frame the window has after the last move, once it has moved.
+    frame: Option<Rect>,
 }
 
 impl Session {
@@ -69,6 +89,7 @@ impl Session {
         mtm: MainThreadMarker,
         indicators: bool,
         borders: paneleter_core::BorderConfig,
+        activation: &paneleter_core::ActivationKey,
     ) -> Rc<RefCell<Session>> {
         let session = Rc::new_cyclic(|this| {
             RefCell::new(Session {
@@ -88,8 +109,12 @@ impl Session {
                 indicators: indicators.then(|| Indicators::new(mtm, borders.clone())),
                 indicator_timer: None,
                 pending_snapshot: None,
-                pointer: None,
+                input: None,
                 pointer_down: false,
+                pointer_at: None,
+                activation_held: false,
+                grab: None,
+                overlay: PanelOverlay::new(mtm),
                 dragging: Vec::new(),
             })
         });
@@ -119,13 +144,16 @@ impl Session {
                 });
             }
             let weak = Rc::downgrade(&session);
-            this.pointer = PointerWatch::new(move |pressed| {
-                if let Some(session) = weak.upgrade()
-                    && let Ok(mut session) = session.try_borrow_mut()
-                {
-                    session.pointer(pressed);
-                }
+            this.input = InputWatch::new(activation, move |input| {
+                weak.upgrade()
+                    .and_then(|session| Some(session.try_borrow_mut().ok()?.input(input)))
+                    .unwrap_or(false)
             });
+            if this.input.is_none() {
+                tracing::warn!(
+                    "cannot watch the pointer and keyboard; panel discovery and drag placement are unavailable"
+                );
+            }
             let weak = Rc::downgrade(&session);
             this.display_watch = DisplayWatch::new(move || {
                 if let Some(session) = weak.upgrade()
@@ -393,6 +421,7 @@ impl Session {
             self.apply(effect);
         }
         self.sync_indicators();
+        self.refresh_overlay();
         if let Some(before) = before
             && let Some(after) = self
                 .state
@@ -480,6 +509,7 @@ impl Session {
                             tracing::warn!(?window, requested = ?frame, ?applied, "the requested frame was not fully applied");
                         }
                         self.own.record(window, applied);
+                        self.windows[index].frame = Some(applied);
                         self.handle(Event::WindowFrameObserved {
                             window,
                             frame: applied,
@@ -496,6 +526,29 @@ impl Session {
                 if let Some(known) = self.windows.iter().find(|k| k.id == window) {
                     known.window.raise();
                     activate(known.window.pid());
+                }
+            }
+            Effect::NothingToFocus => {
+                let anchor = self
+                    .state
+                    .window_statuses()
+                    .into_iter()
+                    .find(|status| status.focused)
+                    .and_then(|status| self.windows.iter().find(|k| k.id == status.window))
+                    .and_then(|known| known.window.frame())
+                    .map(|frame| Point {
+                        x: frame.x + frame.w / 2,
+                        y: frame.y + frame.h / 2,
+                    })
+                    .or(self.pointer_at);
+                let frame = self
+                    .displays
+                    .iter()
+                    .find(|display| anchor.is_some_and(|point| display.bounds.contains(point)))
+                    .or(self.displays.first())
+                    .map(|display| display.frame);
+                if let (Some(frame), Some(indicators)) = (frame, &mut self.indicators) {
+                    indicators.show_message(frame, "No window to focus");
                 }
             }
         }
@@ -559,6 +612,7 @@ impl Session {
             window,
             space,
             number,
+            frame,
         });
         self.handle(Event::WindowOpened { window: id, space });
         if let Some(frame) = frame {
@@ -570,6 +624,9 @@ impl Session {
     fn close(&mut self, id: WindowId) {
         self.windows.retain(|known| known.id != id);
         self.dragging.retain(|dragged| *dragged != id);
+        if self.grab.as_ref().is_some_and(|grab| grab.window == id) {
+            self.grab = None;
+        }
         self.own.forget(&id);
         self.handle(Event::WindowClosed { window: id });
     }
@@ -582,12 +639,16 @@ impl Session {
             return;
         };
         let id = self.windows[index].id;
+        let previous = self.windows[index].frame.replace(frame);
         if self.own.is_own(&id, frame) {
             return;
         }
-        // A move while the pointer button is down is the user dragging the
-        // window, whose release the core holds until the button comes up.
-        if self.pointer_down && !self.dragging.contains(&id) {
+        // A move that keeps the size while the pointer button is down is the
+        // user dragging the window, whose release the core holds until the
+        // button comes up. Resizing from a left or top edge moves the window
+        // too, and stays an ordinary manual change.
+        let same_size = previous.is_some_and(|p| (p.w, p.h) == (frame.w, frame.h));
+        if self.pointer_down && same_size && !self.dragging.contains(&id) {
             self.dragging.push(id);
             self.handle(Event::WindowDragStarted { window: id });
         }
@@ -601,13 +662,142 @@ impl Session {
         }
     }
 
-    fn pointer(&mut self, pressed: bool) {
-        self.pointer_down = pressed;
-        if !pressed {
-            for window in std::mem::take(&mut self.dragging) {
-                self.handle(Event::WindowDragEnded { window });
+    /// Answers whether the input is paneleter's alone.
+    fn input(&mut self, input: Input) -> bool {
+        let consumed = match input {
+            Input::Moved(point) => {
+                self.pointer_at = Some(point);
+                false
+            }
+            Input::Activation(held, point) => {
+                self.activation_held = held;
+                self.pointer_at = Some(point);
+                false
+            }
+            Input::Pressed(point) => {
+                self.pointer_down = true;
+                self.pointer_at = Some(point);
+                self.activation_held && self.grab(point)
+            }
+            Input::Dragged(point) => {
+                self.pointer_at = Some(point);
+                self.follow(point)
+            }
+            Input::Released(point) => {
+                self.pointer_down = false;
+                self.pointer_at = Some(point);
+                let grabbed = self.release_grab(point);
+                for window in std::mem::take(&mut self.dragging) {
+                    self.handle(if self.activation_held {
+                        Event::WindowDropped { window, point }
+                    } else {
+                        Event::WindowDragEnded { window }
+                    });
+                }
+                grabbed
+            }
+        };
+        self.refresh_overlay();
+        consumed
+    }
+
+    /// Takes hold of the managed window frontmost under `point`, so the
+    /// pointer moves it wherever it was pressed.
+    fn grab(&mut self, point: Point) -> bool {
+        // The frontmost window under the pointer other than paneleter's own
+        // overlays, which let the pointer through; a menu or floating panel
+        // there keeps the click.
+        let own = std::process::id();
+        let Some(number) = on_screen_windows()
+            .into_iter()
+            .find(|server| server.pid != Some(own) && server.frame.contains(point))
+            .filter(|server| server.layer == 0)
+            .map(|server| server.number)
+        else {
+            return false;
+        };
+        let Some(known) = self.windows.iter().find(|k| k.number == Some(number)) else {
+            return false;
+        };
+        let Some(origin) = known.window.frame() else {
+            return false;
+        };
+        let id = known.id;
+        known.window.raise();
+        activate(known.window.pid());
+        self.grab = Some(Grab {
+            window: id,
+            origin,
+            start: point,
+            frame: None,
+        });
+        self.handle(Event::WindowDragStarted { window: id });
+        true
+    }
+
+    fn follow(&mut self, point: Point) -> bool {
+        let Some(grab) = &mut self.grab else {
+            return false;
+        };
+        let Some(known) = self.windows.iter_mut().find(|k| k.id == grab.window) else {
+            self.grab = None;
+            return false;
+        };
+        let x = grab.origin.x + point.x - grab.start.x;
+        let y = grab.origin.y + point.y - grab.start.y;
+        if let Some(applied) = known.window.move_to(x, y) {
+            grab.frame = Some(applied);
+            self.own.record(grab.window, applied);
+            known.frame = Some(applied);
+        }
+        true
+    }
+
+    /// Ends the grab. The core never saw the grabbed window move, since
+    /// paneleter moved it, so the final frame and Space are reported first:
+    /// a drop with no panel under the pointer then releases the window as a
+    /// manual move does.
+    fn release_grab(&mut self, point: Point) -> bool {
+        let Some(grab) = self.grab.take() else {
+            return false;
+        };
+        let window = grab.window;
+        if let Some(frame) = grab.frame {
+            self.handle(Event::WindowMoved { window, frame });
+            if let Some(index) = self.windows.iter().position(|k| k.id == window) {
+                let space = self.space_of(&self.windows[index].window.clone(), Some(frame));
+                if space != self.windows[index].space {
+                    self.windows[index].space = space;
+                    self.handle(Event::WindowSpaceChanged { window, space });
+                }
             }
         }
+        self.handle(if grab.frame.is_some() && self.activation_held {
+            Event::WindowDropped { window, point }
+        } else {
+            Event::WindowDragEnded { window }
+        });
+        true
+    }
+
+    fn refresh_overlay(&mut self) {
+        let Some(point) = self.pointer_at.filter(|_| self.activation_held) else {
+            self.overlay.hide();
+            return;
+        };
+        let dragging = self.grab.is_some() || !self.dragging.is_empty();
+        let target = dragging.then(|| self.state.panel_at(point)).flatten();
+        let panels = self.state.panel_hints(point);
+        let here = panels.first().map(|hint| hint.area.display);
+        self.overlay.show(
+            panels,
+            self.state
+                .display_hints()
+                .into_iter()
+                .filter(|hint| Some(hint.display) != here)
+                .collect(),
+            target.as_ref(),
+        );
     }
 
     fn focused(&mut self, window: Window) {

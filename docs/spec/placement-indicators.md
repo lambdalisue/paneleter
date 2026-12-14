@@ -17,7 +17,8 @@ They follow the window's stacking order, so a window in front also covers
 the outlines of windows behind it.
 
 A placement command briefly displays the destination panel number. Releasing
-a window briefly confirms its release. These messages do not take focus or
+a window briefly confirms its release. A focus command that finds no window
+to focus briefly says so. These messages do not take focus or
 block input, and disappear without any action from the user.
 
 ## Border settings

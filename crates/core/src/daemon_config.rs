@@ -6,7 +6,7 @@ use std::str::FromStr;
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DaemonConfig {
-    pub activation_key: crate::Modifier,
+    pub activation_key: crate::ActivationKey,
     pub borders: crate::BorderConfig,
     pub layouts: Option<PathBuf>,
     pub hotkeys: Option<PathBuf>,
@@ -20,7 +20,7 @@ pub struct DaemonConfig {
 impl Default for DaemonConfig {
     fn default() -> Self {
         Self {
-            activation_key: crate::Modifier::Alt,
+            activation_key: crate::ActivationKey::default(),
             borders: crate::BorderConfig::default(),
             layouts: None,
             hotkeys: None,
@@ -37,9 +37,6 @@ impl DaemonConfig {
     pub fn validate(&self) -> Result<(), String> {
         crate::snapshot_name(&self.restore)?;
         self.borders.validate()?;
-        if self.activation_key == crate::Modifier::Shift {
-            return Err("activation_key must be alt, ctrl, or super".into());
-        }
         if self.autosave_seconds > 86400 {
             return Err("autosave interval must be between 0 and 86400 seconds".into());
         }

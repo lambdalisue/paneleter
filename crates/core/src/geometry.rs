@@ -21,6 +21,19 @@ pub struct Rect {
     pub h: i32,
 }
 
+/// A point in the same logical pixels as [`Rect`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+impl Rect {
+    pub fn contains(&self, point: Point) -> bool {
+        (self.x..self.x + self.w).contains(&point.x) && (self.y..self.y + self.h).contains(&point.y)
+    }
+}
+
 /// A rectangle of grid cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Cells {

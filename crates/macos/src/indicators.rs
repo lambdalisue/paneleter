@@ -248,13 +248,24 @@ impl Indicators {
     }
 
     pub(crate) fn show_feedback(&mut self, frame: Rect, panel: Option<usize>) {
-        if let Some(timer) = self.feedback_timer.take() {
-            timer.invalidate();
-        }
         let text = panel
             .map(|panel| format!("Placed in Panel {panel}"))
             .unwrap_or_else(|| "Released from panel".into());
-        self.label.setStringValue(&NSString::from_str(&text));
+        self.present(&text, |height| frame.y + frame.h - height - 18, frame);
+    }
+
+    /// Shows `text` briefly in the middle of `frame`.
+    pub(crate) fn show_message(&mut self, frame: Rect, text: &str) {
+        self.present(text, |height| frame.y + (frame.h - height) / 2, frame);
+    }
+
+    /// Shows `text` briefly, centred across `frame` with its top at the `y`
+    /// that `top` gives for its height.
+    fn present(&mut self, text: &str, top: impl Fn(i32) -> i32, frame: Rect) {
+        if let Some(timer) = self.feedback_timer.take() {
+            timer.invalidate();
+        }
+        self.label.setStringValue(&NSString::from_str(text));
         self.label.sizeToFit();
         let width = self.label.frame().size.width + 28.;
         self.label.setFrame(NSRect::new(
@@ -263,7 +274,7 @@ impl Indicators {
         ));
         let position = Rect {
             x: frame.x + (frame.w - width.round() as i32) / 2,
-            y: frame.y + frame.h - 48,
+            y: top(30),
             w: width.round() as i32,
             h: 30,
         };

@@ -350,6 +350,209 @@ mod dragged_by_hand {
     }
 }
 
+mod dropped_on_a_panel {
+    use super::*;
+
+    fn area(number: usize, alias: Option<&str>, frame: Rect) -> PanelArea {
+        PanelArea {
+            display: MAIN,
+            space: SPACE,
+            number,
+            alias: alias.map(str::to_owned),
+            frame,
+        }
+    }
+
+    fn drag(state: &mut State, window: u64, frame: Rect) {
+        state.handle(Event::WindowDragStarted {
+            window: WindowId(window),
+        });
+        state.handle(Event::WindowMoved {
+            window: WindowId(window),
+            frame,
+        });
+    }
+
+    fn dropped(state: &mut State, window: u64, x: i32, y: i32) -> Vec<Effect> {
+        state.handle(Event::WindowDropped {
+            window: WindowId(window),
+            point: Point { x, y },
+        })
+    }
+
+    fn panel_of(state: &State, window: u64) -> Option<usize> {
+        state
+            .window_statuses()
+            .into_iter()
+            .find(|status| status.window == WindowId(window))
+            .and_then(|status| status.panel)
+    }
+
+    #[test]
+    fn the_base_panels_of_each_managed_display_are_listed() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        assert_eq!(
+            state.panel_areas(),
+            [
+                area(1, Some("left"), rect(0, 0, 600, 900)),
+                area(2, None, rect(600, 0, 600, 450)),
+                area(3, None, rect(600, 450, 600, 450)),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unmanaged_display_lists_no_panels() {
+        let mut state = state();
+        state.handle(Event::DisplaysChanged(vec![display(MAIN, "Other", SPACE)]));
+        assert_eq!(state.panel_areas(), []);
+    }
+
+    #[test]
+    fn only_the_display_under_a_point_lists_its_panels() {
+        let side = DisplayId(2);
+        let mut state = state();
+        state.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "Main", SPACE),
+            DisplayInfo {
+                frame: rect(1200, 0, 1200, 900),
+                bounds: rect(1200, 0, 1200, 900),
+                ..display(side, "Main", SpaceId(20))
+            },
+        ]));
+        let numbers = |point| {
+            state
+                .panel_areas_at(point)
+                .into_iter()
+                .map(|area| (area.display, area.number))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            numbers(Point { x: 100, y: 100 }),
+            [(MAIN, 1), (MAIN, 2), (MAIN, 3)]
+        );
+        assert_eq!(
+            numbers(Point { x: 1300, y: 100 }),
+            [(side, 1), (side, 2), (side, 3)]
+        );
+        assert_eq!(numbers(Point { x: 3000, y: 100 }), []);
+    }
+
+    #[test]
+    fn the_panel_under_a_point_is_the_base_panel_containing_it() {
+        let state = state();
+        assert_eq!(
+            state.panel_at(Point { x: 900, y: 600 }),
+            Some(area(3, None, rect(600, 450, 600, 450)))
+        );
+        assert_eq!(state.panel_at(Point { x: 1300, y: 600 }), None);
+    }
+
+    #[test]
+    fn a_gap_between_panels_is_no_target() {
+        let config = CONFIG.replace("rows = 2", "rows = 2\ngap = 10");
+        let state = state_with(&config);
+        assert_eq!(state.panel_at(Point { x: 600, y: 300 }), None);
+    }
+
+    #[test]
+    fn a_drop_puts_the_window_into_the_panel_under_the_point() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        drag(&mut state, 2, rect(100, 100, 500, 400));
+        assert_eq!(
+            dropped(&mut state, 2, 300, 400),
+            [set(1, rect(600, 0, 600, 900)), set(2, rect(0, 0, 600, 900)),]
+        );
+        assert_eq!(panel_of(&state, 2), Some(1));
+    }
+
+    #[test]
+    fn a_drop_back_onto_its_own_panel_snaps_the_window_back() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        drag(&mut state, 1, rect(650, 50, 500, 400));
+        assert_eq!(
+            dropped(&mut state, 1, 900, 200),
+            [set(1, rect(600, 0, 600, 900))]
+        );
+        assert_eq!(panel_of(&state, 1), Some(2));
+    }
+
+    #[test]
+    fn a_dropped_free_window_restores_to_where_the_drag_began() {
+        let mut state = state();
+        open(&mut state, 1);
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(1),
+            frame: rect(100, 100, 300, 300),
+        });
+        drag(&mut state, 1, rect(700, 500, 300, 300));
+        dropped(&mut state, 1, 900, 600);
+        assert_eq!(panel_of(&state, 1), Some(3));
+        assert_eq!(
+            state.handle(Event::Request(Request::TogglePlacement)),
+            [set(1, rect(100, 100, 300, 300))]
+        );
+    }
+
+    #[test]
+    fn a_placed_window_keeps_its_original_free_frame_across_a_drop() {
+        let mut state = state();
+        open(&mut state, 1);
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(1),
+            frame: rect(100, 100, 300, 300),
+        });
+        place(&mut state, "2");
+        drag(&mut state, 1, rect(100, 500, 300, 300));
+        dropped(&mut state, 1, 300, 400);
+        assert_eq!(panel_of(&state, 1), Some(1));
+        assert_eq!(
+            state.handle(Event::Request(Request::TogglePlacement)),
+            [set(1, rect(100, 100, 300, 300))]
+        );
+    }
+
+    #[test]
+    fn a_drop_with_no_target_ends_the_drag_as_a_manual_move() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        drag(&mut state, 2, rect(100, 100, 500, 400));
+        assert_eq!(
+            dropped(&mut state, 2, 1300, 400),
+            [set(1, rect(600, 0, 600, 900))]
+        );
+        assert_eq!(panel_of(&state, 2), None);
+    }
+
+    #[test]
+    fn a_drop_can_move_a_window_to_another_display() {
+        let side = DisplayId(2);
+        let side_space = SpaceId(20);
+        let mut state = state();
+        state.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "Main", SPACE),
+            DisplayInfo {
+                frame: rect(1200, 0, 1200, 900),
+                bounds: rect(1200, 0, 1200, 900),
+                ..display(side, "Main", side_space)
+            },
+        ]));
+        placed(&mut state, 1, "2");
+        drag(&mut state, 1, rect(1300, 100, 500, 400));
+        assert_eq!(
+            dropped(&mut state, 1, 1500, 400),
+            [set(1, rect(1200, 0, 600, 900))]
+        );
+        assert_eq!(state.window_space(WindowId(1)), Some(side_space));
+        assert_eq!(panel_of(&state, 1), Some(1));
+    }
+}
+
 mod layouts {
     use super::*;
 
@@ -544,18 +747,37 @@ mod directions {
     }
 
     #[test]
-    fn focus_toward_no_window_does_nothing() {
+    fn focus_toward_no_window_reports_nothing_to_focus() {
         let mut state = state();
         placed(&mut state, 1, "1");
-        assert_eq!(request(&mut state, Request::Focus(Direction::Right)), []);
+        assert_eq!(
+            request(&mut state, Request::Focus(Direction::Right)),
+            [Effect::NothingToFocus]
+        );
     }
 
     #[test]
-    fn focus_from_a_window_outside_the_panels_does_nothing() {
+    fn focus_from_a_window_outside_the_panels_reports_nothing_to_focus() {
         let mut state = state();
         placed(&mut state, 1, "2");
         open(&mut state, 2);
-        assert_eq!(request(&mut state, Request::Focus(Direction::Right)), []);
+        assert_eq!(
+            request(&mut state, Request::Focus(Direction::Right)),
+            [Effect::NothingToFocus]
+        );
+    }
+
+    #[test]
+    fn every_focus_command_without_a_destination_reports_nothing_to_focus() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        for failed in [
+            Request::FocusPanel("3".to_owned()),
+            Request::FocusStack(StackDirection::Next),
+            Request::FocusDisplay(Direction::Left),
+        ] {
+            assert_eq!(request(&mut state, failed), [Effect::NothingToFocus]);
+        }
     }
 }
 
@@ -657,12 +879,12 @@ mod across_displays {
     }
 
     #[test]
-    fn focus_display_without_a_window_focused_there_does_nothing() {
+    fn focus_display_without_a_window_focused_there_reports_nothing_to_focus() {
         let mut state = two_displays("Side");
         placed(&mut state, 1, "1");
         assert_eq!(
             request(&mut state, Request::FocusDisplay(Direction::Left)),
-            []
+            [Effect::NothingToFocus]
         );
     }
 
@@ -680,7 +902,7 @@ mod across_displays {
         });
         assert_eq!(
             request(&mut state, Request::FocusDisplay(Direction::Left)),
-            []
+            [Effect::NothingToFocus]
         );
     }
 }
@@ -854,11 +1076,11 @@ mod direct_panel_focus {
     }
 
     #[test]
-    fn empty_unknown_and_out_of_range_panels_do_nothing() {
+    fn empty_unknown_and_out_of_range_panels_report_nothing_to_focus() {
         let mut state = state();
         placed(&mut state, 1, "1");
         for panel in ["2", "missing", "0", "4"] {
-            assert!(request(&mut state, panel).is_empty());
+            assert_eq!(request(&mut state, panel), [Effect::NothingToFocus]);
         }
     }
 
@@ -867,7 +1089,7 @@ mod direct_panel_focus {
         let mut state = state();
         placed(&mut state, 1, "1");
         state.handle(Event::UnmanagedFocused);
-        assert!(request(&mut state, "1").is_empty());
+        assert_eq!(request(&mut state, "1"), [Effect::NothingToFocus]);
     }
 
     #[test]
@@ -883,7 +1105,7 @@ mod direct_panel_focus {
             space: SpaceId(20),
         });
         open(&mut state, 2);
-        assert!(request(&mut state, "1").is_empty());
+        assert_eq!(request(&mut state, "1"), [Effect::NothingToFocus]);
         state.handle(Event::WindowSpaceChanged {
             window: WindowId(1),
             space: SPACE,
@@ -896,7 +1118,7 @@ mod direct_panel_focus {
             window: WindowId(2),
             space: SpaceId(11),
         });
-        assert!(request(&mut state, "1").is_empty());
+        assert_eq!(request(&mut state, "1"), [Effect::NothingToFocus]);
     }
 }
 
@@ -1020,17 +1242,17 @@ mod stack_focus {
     }
 
     #[test]
-    fn a_single_window_unplaced_window_or_missing_focus_does_nothing() {
+    fn a_single_window_unplaced_window_or_missing_focus_reports_nothing_to_focus() {
         let mut state = state();
-        assert!(step(&mut state, "next").is_empty());
+        assert_eq!(step(&mut state, "next"), [Effect::NothingToFocus]);
         placed(&mut state, 1, "1");
         for direction in ["next", "previous"] {
-            assert!(step(&mut state, direction).is_empty());
+            assert_eq!(step(&mut state, direction), [Effect::NothingToFocus]);
         }
         open(&mut state, 2);
-        assert!(step(&mut state, "next").is_empty());
+        assert_eq!(step(&mut state, "next"), [Effect::NothingToFocus]);
         state.handle(Event::UnmanagedFocused);
-        assert!(step(&mut state, "previous").is_empty());
+        assert_eq!(step(&mut state, "previous"), [Effect::NothingToFocus]);
     }
 
     #[test]
@@ -1315,10 +1537,9 @@ fn focus_moves_from_a_free_windows_inferred_panel_and_skips_empty_panels() {
         }]
     );
     assert_eq!(state.windows[&WindowId(2)].panel, None);
-    assert!(
-        state
-            .handle(Event::Request(Request::Focus(Direction::Right)))
-            .is_empty()
+    assert_eq!(
+        state.handle(Event::Request(Request::Focus(Direction::Right))),
+        [Effect::NothingToFocus]
     );
 }
 
@@ -1478,7 +1699,7 @@ mod navigation_crossing {
                 file.navigation.move_cross_display = move_cross;
                 state.handle(Event::LayoutFileChanged(file));
                 let effects = state.handle(Event::Request(Request::Focus(Direction::Left)));
-                assert_eq!(!effects.is_empty(), focus_cross);
+                assert_eq!(effects != [Effect::NothingToFocus], focus_cross);
                 let effects = state.handle(Event::Request(Request::Move(Direction::Left)));
                 assert_eq!(!effects.is_empty(), move_cross);
                 assert_eq!(
@@ -1528,18 +1749,16 @@ mod navigation_crossing {
             display: DisplayId(2),
             space: SpaceId(21),
         });
-        assert!(
-            state
-                .handle(Event::Request(Request::Focus(Direction::Left)))
-                .is_empty()
+        assert_eq!(
+            state.handle(Event::Request(Request::Focus(Direction::Left))),
+            [Effect::NothingToFocus]
         );
         let mut state = two_displays("Elsewhere");
         side_window(&mut state, 2);
         placed(&mut state, 1, "1");
-        assert!(
-            state
-                .handle(Event::Request(Request::Focus(Direction::Left)))
-                .is_empty()
+        assert_eq!(
+            state.handle(Event::Request(Request::Focus(Direction::Left))),
+            [Effect::NothingToFocus]
         );
     }
 
@@ -2117,4 +2336,166 @@ fn restoring_a_discovered_hidden_space_keeps_membership_and_the_shown_space() {
     assert_eq!(restarted.screens[&MAIN].space, SpaceId(99));
     assert!(!restarted.window_statuses()[0].shown);
     assert_eq!(restarted.snapshot(&identities).windows.len(), 1);
+}
+
+mod display_hints {
+    use super::*;
+
+    const LEFT: DisplayId = DisplayId(2);
+    const BELOW: DisplayId = DisplayId(3);
+
+    /// The main display, one to its left, and one below it.
+    fn three_displays() -> State {
+        let mut state = state();
+        let at = |id, space, frame| DisplayInfo {
+            frame,
+            bounds: frame,
+            ..display(id, "Main", space)
+        };
+        state.handle(Event::DisplaysChanged(vec![
+            display(MAIN, "Main", SPACE),
+            at(LEFT, SpaceId(20), rect(-1200, 0, 1200, 900)),
+            at(BELOW, SpaceId(30), rect(0, 900, 1200, 900)),
+        ]));
+        state.handle(Event::HotkeyFileChanged(
+            r#"
+            [bindings]
+            alt-left = "focus display left"
+            ctrl-alt-left = "move display left"
+            alt-down = "focus display down"
+            "#
+            .parse()
+            .unwrap(),
+        ));
+        open(&mut state, 1);
+        state
+    }
+
+    fn hotkeys(texts: &[&str]) -> Vec<Hotkey> {
+        texts.iter().map(|text| text.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn every_other_display_is_hinted_with_its_direction_and_shortcuts() {
+        let state = three_displays();
+        assert_eq!(
+            state.display_hints(),
+            [
+                DisplayHint {
+                    display: LEFT,
+                    frame: rect(-1200, 0, 1200, 900),
+                    direction: Direction::Left,
+                    focus: hotkeys(&["alt-left"]),
+                    moves: hotkeys(&["ctrl-alt-left"]),
+                },
+                DisplayHint {
+                    display: BELOW,
+                    frame: rect(0, 900, 1200, 900),
+                    direction: Direction::Down,
+                    focus: hotkeys(&["alt-down"]),
+                    moves: Vec::new(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn the_hints_go_where_the_display_commands_go_from_the_focused_window() {
+        let mut state = three_displays();
+        state.handle(Event::WindowOpened {
+            window: WindowId(2),
+            space: SpaceId(20),
+        });
+        focus(&mut state, 2);
+        let hinted: Vec<_> = state
+            .display_hints()
+            .into_iter()
+            .map(|hint| (hint.display, hint.direction))
+            .collect();
+        assert_eq!(hinted, [(MAIN, Direction::Right), (BELOW, Direction::Down)]);
+    }
+
+    #[test]
+    fn without_a_focused_window_no_display_is_hinted() {
+        let mut state = three_displays();
+        state.handle(Event::UnmanagedFocused);
+        assert_eq!(state.display_hints(), []);
+    }
+}
+
+mod panel_hints {
+    use super::*;
+
+    fn hotkeys(texts: &[&str]) -> Vec<Hotkey> {
+        texts.iter().map(|text| text.parse().unwrap()).collect()
+    }
+
+    fn hinted() -> State {
+        let mut state = state();
+        state.handle(Event::HotkeyFileChanged(
+            r#"
+            [bindings]
+            alt-1 = "focus panel 1"
+            ctrl-alt-1 = "place 1"
+            ctrl-alt-a = "place left"
+            alt-l = "focus right"
+            ctrl-alt-l = "move right"
+            alt-shift-l = "swap right"
+            alt-h = "focus left"
+            "#
+            .parse()
+            .unwrap(),
+        ));
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "1");
+        state
+    }
+
+    #[test]
+    fn each_panel_lists_the_shortcuts_that_focus_move_and_swap_into_it() {
+        let hints = hinted().panel_hints(Point { x: 100, y: 100 });
+        let shortcuts: Vec<_> = hints
+            .iter()
+            .map(|hint| (hint.area.number, &hint.focus, &hint.moves, &hint.swaps))
+            .collect();
+        assert_eq!(
+            shortcuts,
+            [
+                (
+                    1,
+                    &hotkeys(&["alt-1"]),
+                    &hotkeys(&["ctrl-alt-1", "ctrl-alt-a"]),
+                    &hotkeys(&[]),
+                ),
+                (
+                    2,
+                    &hotkeys(&["alt-l"]),
+                    &hotkeys(&["ctrl-alt-l"]),
+                    &hotkeys(&["alt-shift-l"]),
+                ),
+                (3, &hotkeys(&[]), &hotkeys(&[]), &hotkeys(&[])),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_panel_on_a_display_without_the_focused_window_lists_no_shortcuts() {
+        let mut state = hinted();
+        state.handle(Event::UnmanagedFocused);
+        let hints = state.panel_hints(Point { x: 100, y: 100 });
+        assert!(
+            hints.iter().all(|hint| hint.focus.is_empty()
+                && hint.moves.is_empty()
+                && hint.swaps.is_empty())
+        );
+    }
+
+    #[test]
+    fn directional_shortcuts_follow_the_focused_window() {
+        let mut state = hinted();
+        focus(&mut state, 1);
+        let hints = state.panel_hints(Point { x: 100, y: 100 });
+        assert_eq!(hints[0].focus, hotkeys(&["alt-1", "alt-h"]));
+        assert_eq!(hints[1].focus, hotkeys(&[]));
+    }
 }

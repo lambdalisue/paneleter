@@ -82,7 +82,7 @@ pub fn validate(loaded: &Loaded) -> Result<Vec<String>, String> {
     if let Some(path) = &config.hotkeys {
         match fs::read_to_string(path) {
             Ok(text) => {
-                let _: HotkeyFile = HotkeyFile::with_activation(&text, config.activation_key)
+                let _: HotkeyFile = HotkeyFile::with_activation(&text, &config.activation_key)
                     .map_err(|error| format!("{}: {error}", path.display()))?;
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

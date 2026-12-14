@@ -63,21 +63,22 @@ impl FromStr for HotkeyFile {
     type Err = Error;
 
     fn from_str(src: &str) -> Result<Self, Self::Err> {
-        Self::with_activation(src, Modifier::Alt)
+        Self::with_activation(src, &ActivationKey::default())
     }
 }
 impl HotkeyFile {
-    pub fn with_activation(src: &str, activation: Modifier) -> Result<Self, Error> {
+    pub fn with_activation(src: &str, activation: &ActivationKey) -> Result<Self, Error> {
         let raw: Raw = toml::from_str(src)?;
         let mut bindings = BTreeMap::new();
         let mut written: BTreeMap<Hotkey, String> = BTreeMap::new();
+        let activation = activation.name();
         for (text, command) in raw.bindings {
             let key = format!("bindings.{text}");
             let resolved = text
                 .split('-')
                 .map(|part| {
                     if part == "mod" {
-                        activation.name()
+                        activation.as_str()
                     } else {
                         part
                     }
@@ -96,6 +97,65 @@ impl HotkeyFile {
             bindings.insert(hotkey, request);
         }
         Ok(HotkeyFile { bindings })
+    }
+}
+
+/// The modifiers that together make the activation key, written like the
+/// modifiers of a hotkey (`alt`, `alt-super`). Shift cannot stand alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActivationKey(BTreeSet<Modifier>);
+
+impl ActivationKey {
+    pub fn modifiers(&self) -> Vec<Modifier> {
+        self.0.iter().copied().collect()
+    }
+
+    fn name(&self) -> String {
+        self.0
+            .iter()
+            .map(|modifier| modifier.name())
+            .collect::<Vec<_>>()
+            .join("-")
+    }
+}
+
+impl Default for ActivationKey {
+    fn default() -> Self {
+        ActivationKey(BTreeSet::from([Modifier::Alt]))
+    }
+}
+
+impl FromStr for ActivationKey {
+    type Err = Problem;
+
+    fn from_str(src: &str) -> Result<Self, Self::Err> {
+        let mut modifiers = BTreeSet::new();
+        for part in src.split('-') {
+            let modifier: Modifier = part
+                .parse()
+                .map_err(|_| Problem(format!("has `{part}`, which is not a modifier")))?;
+            if !modifiers.insert(modifier) {
+                return Err(Problem(format!("names `{part}` twice")));
+            }
+        }
+        if modifiers
+            .iter()
+            .all(|modifier| *modifier == Modifier::Shift)
+        {
+            return Err(Problem(
+                "needs alt, ctrl or super, alone or together with other modifiers".into(),
+            ));
+        }
+        Ok(ActivationKey(modifiers))
+    }
+}
+
+impl<'de> Deserialize<'de> for ActivationKey {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        text.parse().map_err(|Problem(problem)| {
+            serde::de::Error::custom(format!("activation_key {problem}"))
+        })
     }
 }
 

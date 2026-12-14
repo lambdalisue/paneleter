@@ -70,7 +70,13 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
     listener
         .set_nonblocking(true)
         .map_err(|error| format!("cannot listen on {}: {error}", socket.display()))?;
-    let session = Session::start(file, mtm, options.indicators, options.borders.clone());
+    let session = Session::start(
+        file,
+        mtm,
+        options.indicators,
+        options.borders.clone(),
+        &options.activation_key,
+    );
     let mut rule_reload = Reload::default();
     if let Some(path) = &options.rules {
         let read = match std::fs::read_to_string(path) {
@@ -131,12 +137,13 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
         let path = layouts.clone();
         move || reload_layouts(&session, &path, &mut layout_reload)
     });
+    let activation = options.activation_key.clone();
     let hotkey_watches = options.hotkeys.map(|path| {
         let mut reload = Reload::default();
         let file = watched(&path, {
             let session = Rc::clone(&session);
             let path = path.clone();
-            move || reload_hotkeys(&session, &path, &mut reload, options.activation_key)
+            move || reload_hotkeys(&session, &path, &mut reload, &activation)
         });
         let keyboard = KeyboardLayoutWatch::new(mtm, {
             let session = Rc::clone(&session);
@@ -207,7 +214,7 @@ fn reload_hotkeys(
     session: &RefCell<Session>,
     path: &Path,
     reload: &mut Reload,
-    activation: paneleter_core::Modifier,
+    activation: &paneleter_core::ActivationKey,
 ) {
     let read = match std::fs::read_to_string(path) {
         // Only a file missing from the start means no hotkeys; once some are

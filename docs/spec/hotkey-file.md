@@ -61,8 +61,8 @@ Each key of `bindings` is a hotkey, and its value is the command it runs.
 A hotkey is one or more modifiers and one key, joined by `-`, in lower case.
 The modifiers may come in any order, and the key comes last.
 
-- `mod` resolves to the activation key in daemon configuration. It names a
-  held modifier, not a sequential leader key.
+- `mod` resolves to every modifier of the activation key in daemon
+  configuration. It names held modifiers, not a sequential leader key.
 - Physical logical modifiers: `ctrl`, `alt`, `shift` and `super`. `cmd` is another name for
   `super`, and `opt` another name for `alt`, as they are labelled on a Mac.
   `super` is the Windows key on Windows.

@@ -9,6 +9,7 @@ use paneleter_core::Rect;
 
 pub(crate) struct OnScreenWindow {
     pub number: u32,
+    pub pid: Option<u32>,
     pub owner: String,
     pub layer: i64,
     pub onscreen: bool,
@@ -83,6 +84,11 @@ fn windows(options: CGWindowListOption) -> Vec<OnScreenWindow> {
             };
             Some(OnScreenWindow {
                 number,
+                pid: window
+                    .get(unsafe { kCGWindowOwnerPID })
+                    .and_then(|value| value.downcast::<CFNumber>().ok())
+                    .and_then(|value| value.as_i64())
+                    .and_then(|pid| u32::try_from(pid).ok()),
                 owner,
                 layer,
                 onscreen: window

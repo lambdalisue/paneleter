@@ -24,9 +24,11 @@ Omitted layout, hotkey, and rule paths use the standard filenames beside the
 configuration file. Omitted snapshot storage uses the state directory described
 in [placement recovery](recovery.md).
 
-`activation_key` selects one non-Shift logical modifier: `alt`, `ctrl`, or
-`super`; `opt` aliases `alt` and `cmd` aliases `super`. Both physical sides
-represent the same activation key. Its held state controls panel discovery and
+`activation_key` names one logical modifier or several joined by `-`, written as
+the modifiers of a hotkey: `alt`, `ctrl`, `shift` and `super`, with `opt` and
+`cmd` as their Mac names. `alt-cmd` makes Alt and Command together the
+activation key. Shift alone is rejected, as is a modifier named twice. Both
+physical sides of a modifier count as that modifier. Its held state controls panel discovery and
 drag placement independently of whether a hotkey file exists. Bindings refer
 to it as `mod`; see [panel interaction](interaction.md). Invalid resolved
 bindings or collisions are configuration errors.

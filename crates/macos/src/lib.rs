@@ -5,6 +5,8 @@
 #[cfg(any(test, target_os = "macos"))]
 mod frame_application;
 #[cfg(any(test, target_os = "macos"))]
+mod hint_text;
+#[cfg(any(test, target_os = "macos"))]
 mod indicator_geometry;
 mod key_codes;
 mod own_frames;
@@ -25,9 +27,11 @@ mod hotkeys;
 #[cfg(target_os = "macos")]
 mod indicators;
 #[cfg(target_os = "macos")]
+mod input;
+#[cfg(target_os = "macos")]
 mod observer;
 #[cfg(target_os = "macos")]
-mod pointer;
+mod panel_overlay;
 #[cfg(target_os = "macos")]
 mod run_loop;
 #[cfg(target_os = "macos")]
@@ -49,12 +53,12 @@ pub use displays::*;
 pub use file_watch::*;
 #[cfg(target_os = "macos")]
 pub use hotkeys::*;
+#[cfg(target_os = "macos")]
+pub use input::*;
 pub use key_codes::*;
 #[cfg(target_os = "macos")]
 pub use observer::*;
 pub use own_frames::*;
-#[cfg(target_os = "macos")]
-pub use pointer::*;
 #[cfg(target_os = "macos")]
 pub use run_loop::*;
 #[cfg(target_os = "macos")]

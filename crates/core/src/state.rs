@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod recovery;
 
 use crate::geometry::{Bounds, nearest};
-use crate::{Direction, Hotkey, HotkeyFile, Layout, LayoutFile, Rect};
+use crate::{Direction, Hotkey, HotkeyFile, Layout, LayoutFile, Point, Rect};
 
 /// A window, as the platform identifies it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -86,6 +86,13 @@ pub enum Event {
     WindowDragEnded {
         window: WindowId,
     },
+    /// The pointer was released with the activation key held, ending the
+    /// window's drag at `point`. The window goes into the base panel under
+    /// the point; with none there, the drag ends as `WindowDragEnded` does.
+    WindowDropped {
+        window: WindowId,
+        point: Point,
+    },
     LayoutFileChanged(LayoutFile),
     HotkeyFileChanged(HotkeyFile),
     /// A bound hotkey was pressed.
@@ -118,8 +125,51 @@ pub enum StackDirection {
 /// What the platform is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
-    SetFrame { window: WindowId, frame: Rect },
-    Focus { window: WindowId },
+    SetFrame {
+        window: WindowId,
+        frame: Rect,
+    },
+    Focus {
+        window: WindowId,
+    },
+    /// A focus command found no window to focus, which the user should
+    /// hear about rather than see nothing happen.
+    NothingToFocus,
+}
+
+/// A base panel of a layout in effect, where it lies on its display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelArea {
+    pub display: DisplayId,
+    /// The Space the display is showing, which a drop lands on.
+    pub space: SpaceId,
+    /// The panel number, counted from one.
+    pub number: usize,
+    pub alias: Option<String>,
+    pub frame: Rect,
+}
+
+/// A base panel with the hotkeys that lead into it: by its number or
+/// alias, or by direction from the focused window's panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelHint {
+    pub area: PanelArea,
+    pub focus: Vec<Hotkey>,
+    pub moves: Vec<Hotkey>,
+    pub swaps: Vec<Hotkey>,
+}
+
+/// Another display, as the display commands reach it from the one under the
+/// pointer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayHint {
+    pub display: DisplayId,
+    pub frame: Rect,
+    pub direction: Direction,
+    /// The hotkeys bound to focusing the display.
+    pub focus: Vec<Hotkey>,
+    /// The hotkeys bound to moving the focused window there.
+    pub moves: Vec<Hotkey>,
 }
 
 /// A read-only view of a window's placement for platform presentation.
@@ -166,6 +216,9 @@ struct Window {
 /// What happened to a window while the user held it.
 #[derive(Debug, Clone, Copy, Default)]
 struct Drag {
+    /// The frame when the drag began: the free frame to restore when a
+    /// drop places a window that was free.
+    origin: Option<Rect>,
     moved: bool,
     space: Option<SpaceId>,
 }
@@ -238,6 +291,15 @@ impl State {
         let mut focus = None;
         let mut effects: BTreeMap<WindowId, Rect> = BTreeMap::new();
         let mut earlier = Vec::new();
+        let focusing = matches!(
+            event,
+            Event::Request(
+                Request::Focus(_)
+                    | Request::FocusDisplay(_)
+                    | Request::FocusPanel(_)
+                    | Request::FocusStack(_)
+            )
+        );
         match event {
             Event::DisplaysChanged(displays) => {
                 let previous = std::mem::take(&mut self.screens);
@@ -334,7 +396,10 @@ impl State {
             }
             Event::WindowDragStarted { window } => {
                 if let Some(dragged) = self.windows.get_mut(&window) {
-                    dragged.drag = Some(Drag::default());
+                    dragged.drag = Some(Drag {
+                        origin: dragged.frame,
+                        ..Drag::default()
+                    });
                 }
             }
             Event::WindowDragEnded { window } => {
@@ -351,6 +416,26 @@ impl State {
                 if let Some(space) = drag.space {
                     earlier.extend(self.handle(Event::WindowSpaceChanged { window, space }));
                 }
+            }
+            Event::WindowDropped { window, point } => {
+                let Some(target) = self.panel_at(point) else {
+                    return self.handle(Event::WindowDragEnded { window });
+                };
+                let Some(dropped) = self.windows.get_mut(&window) else {
+                    return Vec::new();
+                };
+                let Some(drag) = dropped.drag.take() else {
+                    return Vec::new();
+                };
+                let (from, free) = (dropped.space, dropped.panel.is_none());
+                self.put(window, target.space, target.number - 1);
+                if free {
+                    self.windows.get_mut(&window).expect("known window").restore =
+                        drag.origin.map(|frame| Restore { space: from, frame });
+                }
+                self.frames.remove(&window);
+                dirty.insert(from);
+                dirty.insert(target.space);
             }
             Event::WindowSpaceChanged { window, space } => {
                 if let Some(drag) = self.windows.get_mut(&window).and_then(|w| w.drag.as_mut()) {
@@ -579,8 +664,155 @@ impl State {
                     .into_iter()
                     .map(|(window, frame)| Effect::SetFrame { window, frame }),
             )
-            .chain(focus.map(|window| Effect::Focus { window }))
+            .chain(match focus {
+                Some(window) => Some(Effect::Focus { window }),
+                None if focusing => Some(Effect::NothingToFocus),
+                None => None,
+            })
             .collect()
+    }
+
+    /// The base panels of every managed display, in the Space it shows.
+    pub fn panel_areas(&self) -> Vec<PanelArea> {
+        self.screens
+            .iter()
+            .filter_map(|(&display, screen)| {
+                let layout = self.file.layouts.get(screen.layout.as_ref()?)?;
+                let all = (0..layout.panels.len()).collect();
+                let areas = layout.areas(self.file.grid, self.file.gap, screen.frame, &all);
+                Some(areas.into_iter().map(move |(index, frame)| PanelArea {
+                    display,
+                    space: screen.space,
+                    number: index + 1,
+                    alias: layout.panels[index].alias.clone(),
+                    frame,
+                }))
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// The base panels of the managed display whose bounds contain `point`.
+    pub fn panel_areas_at(&self, point: Point) -> Vec<PanelArea> {
+        let display = self
+            .screens
+            .iter()
+            .find(|(_, screen)| screen.bounds.contains(point))
+            .map(|(&id, _)| id);
+        self.panel_areas()
+            .into_iter()
+            .filter(|area| Some(area.display) == display)
+            .collect()
+    }
+
+    /// The base panels of the display under `point`, each with the hotkeys
+    /// that focus, move or swap into it. Those commands act on the focused
+    /// window's Space, so a display without it lists no hotkeys.
+    pub fn panel_hints(&self, point: Point) -> Vec<PanelHint> {
+        let mut hints: Vec<PanelHint> = self
+            .panel_areas_at(point)
+            .into_iter()
+            .map(|area| PanelHint {
+                area,
+                focus: Vec::new(),
+                moves: Vec::new(),
+                swaps: Vec::new(),
+            })
+            .collect();
+        let Some(space) = hints.first().map(|hint| hint.area.space) else {
+            return hints;
+        };
+        let Some((_, layout)) = self.layout_of_space(space) else {
+            return hints;
+        };
+        if self.focused_window().map(|(_, focused)| focused) != Some(space) {
+            return hints;
+        }
+        let from = self.focused_at_panel().map(|(_, _, panel, _)| panel);
+        let occupied: BTreeSet<usize> = self.focus_stacks(space, layout).into_keys().collect();
+        enum Lead {
+            Focus,
+            Move,
+            Swap,
+        }
+        for (hotkey, request) in &self.hotkeys.bindings {
+            let (target, kind) = match request {
+                Request::FocusPanel(reference) => (layout.panel(reference), Lead::Focus),
+                Request::Place(reference) => (layout.panel(reference), Lead::Move),
+                Request::Focus(direction) => (
+                    from.and_then(|from| {
+                        layout.focus_target(self.file.grid, &occupied, from, *direction)
+                    }),
+                    Lead::Focus,
+                ),
+                Request::Move(direction) => (
+                    from.and_then(|from| layout.move_target(from, *direction)),
+                    Lead::Move,
+                ),
+                Request::Swap(direction) => (
+                    from.and_then(|from| layout.move_target(from, *direction)),
+                    Lead::Swap,
+                ),
+                _ => continue,
+            };
+            let Some(hint) = target
+                .and_then(|index| hints.iter_mut().find(|hint| hint.area.number == index + 1))
+            else {
+                continue;
+            };
+            match kind {
+                Lead::Focus => &mut hint.focus,
+                Lead::Move => &mut hint.moves,
+                Lead::Swap => &mut hint.swaps,
+            }
+            .push(hotkey.clone());
+        }
+        hints
+    }
+
+    /// The displays the display commands reach from the focused window, each
+    /// once, in the order of the directions that reach it.
+    pub fn display_hints(&self) -> Vec<DisplayHint> {
+        let Some((_, space)) = self.focused_window() else {
+            return Vec::new();
+        };
+        let bound = |request: Request| {
+            self.hotkeys
+                .bindings
+                .iter()
+                .filter(|(_, bound)| **bound == request)
+                .map(|(hotkey, _)| hotkey.clone())
+                .collect()
+        };
+        let mut hints: Vec<DisplayHint> = Vec::new();
+        for direction in [
+            Direction::Left,
+            Direction::Right,
+            Direction::Up,
+            Direction::Down,
+        ] {
+            if let Some(display) = self.display_toward(space, direction)
+                && !hints.iter().any(|hint| hint.display == display)
+                && let Some(target) = self.screens.get(&display)
+            {
+                hints.push(DisplayHint {
+                    display,
+                    frame: target.bounds,
+                    direction,
+                    focus: bound(Request::FocusDisplay(direction)),
+                    moves: bound(Request::MoveDisplay(direction)),
+                });
+            }
+        }
+        hints
+    }
+
+    /// The base panel containing `point`; gaps and unmanaged displays hold
+    /// none.
+    pub fn panel_at(&self, point: Point) -> Option<PanelArea> {
+        self.panel_areas()
+            .into_iter()
+            .find(|area| area.frame.contains(point))
     }
 
     /// The layout to put in effect on the display called `name`: the one

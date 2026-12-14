@@ -146,6 +146,18 @@ impl Window {
         )
     }
 
+    /// Moves the window without resizing it, and returns the frame it has
+    /// afterwards.
+    pub fn move_to(&self, x: i32, y: i32) -> Option<Rect> {
+        set_value(
+            &self.element,
+            "AXPosition",
+            AXValueType::CGPoint,
+            CGPoint::new(f64::from(x), f64::from(y)),
+        );
+        self.frame()
+    }
+
     fn apply_frame(&self, frame: Rect) -> Option<Rect> {
         crate::frame_application::apply_frame(
             frame,
