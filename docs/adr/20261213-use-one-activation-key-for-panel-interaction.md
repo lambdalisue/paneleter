@@ -1,6 +1,6 @@
 # Use one activation key for panel interaction
 
-Status: Accepted
+Status: Superseded by [Grab windows anywhere with the activation key](20261214-grab-windows-anywhere-with-the-activation-key.md)
 
 ## Decision
 
