@@ -964,6 +964,11 @@ impl State {
     }
 
     fn remap_windows(&mut self, old_file: &LayoutFile, previous: &BTreeMap<DisplayId, Screen>) {
+        if old_file.layouts != self.file.layouts {
+            for window in self.windows.values_mut() {
+                window.recall.clear();
+            }
+        }
         for (&display, screen) in &self.screens {
             let Some(layout) = screen
                 .layout
@@ -1012,7 +1017,11 @@ impl State {
                         window.recall.clear();
                     }
                     window.recall.insert(old.clone(), panel);
-                    match window.recall.get(new) {
+                    match window
+                        .recall
+                        .get(new)
+                        .filter(|&&recalled| recalled < layout.panels.len())
+                    {
                         Some(&recalled) => {
                             window.panel = Some(recalled);
                             loads[recalled] += 1;
@@ -1152,6 +1161,7 @@ impl State {
         }
         moved.space = space;
         moved.panel = Some(panel);
+        moved.recall.clear();
         moved.raised = self.clock;
         moved.placed = self.clock;
         if self.focused == Some(window) {
@@ -1254,6 +1264,9 @@ impl State {
 
     /// The new frames of the windows in `space` whose frame changed.
     fn lay_out(&mut self, space: SpaceId) -> Vec<(WindowId, Rect)> {
+        if self.paused {
+            return Vec::new();
+        }
         let Some((screen, layout)) = self.layout_of_space(space) else {
             return Vec::new();
         };

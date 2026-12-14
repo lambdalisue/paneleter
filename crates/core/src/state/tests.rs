@@ -1552,6 +1552,38 @@ portrait-1x2 = [
     }
 
     #[test]
+    fn a_window_placed_away_and_back_in_between_is_not_restored() {
+        let mut state = filled();
+        state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        focus(&mut state, 2);
+        place(&mut state, "4");
+        place(&mut state, "1");
+        state.handle(Event::Request(Request::LayoutUse("wide-3x2".into())));
+        assert_ne!(state.windows[&WindowId(2)].panel, Some(1));
+    }
+
+    #[test]
+    fn shrinking_a_layout_that_is_not_in_use_forgets_panels_remembered_there() {
+        let mut state = filled();
+        state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        let shrunk = DAILY.replace(
+            r#"wide-3x2 = [
+  { x = 0, y = 0, w = 4, h = 3, alias = "insert" },
+  { x = 4, y = 0, w = 4, h = 3, alias = "home" },
+  { x = 8, y = 0, w = 4, h = 3, alias = "pageup" },
+  { x = 0, y = 3, w = 4, h = 3, alias = "delete" },
+  { x = 4, y = 3, w = 4, h = 3, alias = "end" },
+  { x = 8, y = 3, w = 4, h = 3, alias = "pagedown" },
+]"#,
+            r#"wide-3x2 = [{ x = 0, y = 0, w = 12, h = 6 }]"#,
+        );
+        assert_ne!(shrunk, DAILY);
+        state.handle(Event::LayoutFileChanged(shrunk.parse().unwrap()));
+        state.handle(Event::Request(Request::LayoutUse("wide-3x2".into())));
+        assert!(mapping(&state).iter().all(|panel| *panel == Some(1)));
+    }
+
+    #[test]
     fn a_layout_change_does_not_remap_windows_on_another_display() {
         let mut state = filled();
         state.handle(Event::DisplaysChanged(vec![
@@ -2609,6 +2641,35 @@ mod panel_hints {
 
 mod paused {
     use super::*;
+
+    #[test]
+    fn rules_applied_while_paused_move_windows_only_on_resume() {
+        let mut state = state();
+        open(&mut state, 1);
+        let rules: crate::RulesFile = "[[rules]]\napp='Editor'\ndisplay='Main'\npanel=2"
+            .parse()
+            .unwrap();
+        let identities = [(
+            WindowId(1),
+            crate::WindowIdentity {
+                app: "Editor".into(),
+                bundle_id: None,
+                pid: 1,
+                number: Some(1),
+                title: "document 1".into(),
+            },
+        )];
+        state.pause();
+        let outcome = state.apply_rules(&rules, &identities);
+        assert_eq!(outcome.applied, 1);
+        assert!(
+            !outcome
+                .effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::SetFrame { .. }))
+        );
+        assert_eq!(state.resume(), [set(1, rect(600, 0, 600, 900))]);
+    }
 
     #[test]
     fn hotkeys_change_nothing_while_paused() {
