@@ -51,11 +51,18 @@ Command-line paths are relative to the working directory. `--indicators` and
 `--no-indicators` control placement outlines; `--apply-rules` and
 `--no-apply-rules` control handwritten rules at startup.
 
-Daemon settings take effect on startup. Layouts and hotkeys continue to reload
-when their files change. Rule files reload display-family policies when saved. Explicit layout-selection
-and window actions run only when requested; `apply_rules` controls those startup
-actions, not automatic display-family selection. Changing `config.toml`
-requires restarting the daemon.
+The daemon watches `config.toml` and applies it each time it is saved: the
+activation key, indicators, borders, overlay colors and autosave interval take
+effect at once. `restore` and `apply_rules` describe what happens when the
+daemon starts, so they are read again but act only at the next start, and so
+does a changed file path. A saved file that is invalid, or an activation key
+that makes resolved hotkey bindings collide, is reported and the settings in
+effect stay. Command-line options keep overriding the file after a reload.
+
+Layouts and hotkeys reload when their files change. Rule files reload
+display-family policies when saved. Explicit layout-selection and window actions
+run only when requested; `apply_rules` controls those startup actions, not
+automatic display-family selection.
 
 ## Setup and checking
 

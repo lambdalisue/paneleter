@@ -77,8 +77,8 @@ bindings of the same modifiers and key, however they are written, are an
 error. Resolution of `mod` happens before duplicate checks and typing-safety
 checks. Repeated modifiers collapse into one; `ctrl-mod-h` with Ctrl as the
 activation key collides with `mod-h`. A failed reload keeps the previous
-bindings. Changing the activation key requires validating all resolved bindings
-at daemon startup, not silently dropping collisions.
+bindings. Changing the activation key validates all resolved bindings again; a key
+that makes them collide is rejected rather than dropping bindings silently.
 
 ### The command
 

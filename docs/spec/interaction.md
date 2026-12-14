@@ -48,7 +48,7 @@ discovery. Existing outlines continue to follow each window's actual frame.
 `config.toml` accepts an optional `overlay` table of colors for what the
 activation key reveals. Each is `#RRGGBB` or `#RRGGBBAA`, and its alpha sets
 how strongly that part shows. Omitted values use the defaults shown here.
-Settings take effect on daemon startup.
+Settings take effect when `config.toml` is saved.
 
 ```toml
 [overlay]

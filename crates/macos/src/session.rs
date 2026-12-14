@@ -132,20 +132,7 @@ impl Session {
                 this.activated(pid);
             }
             this.tokens = workspace_observers(&session);
-            let weak = Rc::downgrade(&session);
-            let block = RcBlock::new(move |_: NonNull<NSTimer>| {
-                if let Some(session) = weak.upgrade()
-                    && let Ok(mut session) = session.try_borrow_mut()
-                {
-                    session.sync_indicators();
-                }
-            });
-            // SAFETY: the timer and its callback stay on the main thread.
-            if indicators && borders.enabled {
-                this.indicator_timer = Some(unsafe {
-                    NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block)
-                });
-            }
+            this.time_indicators();
             this.watch_input();
             let weak = Rc::downgrade(&session);
             this.display_watch = DisplayWatch::new(move || {
@@ -157,6 +144,58 @@ impl Session {
             });
         }
         session
+    }
+
+    /// Uses changed daemon settings in place of those it started with or last
+    /// took. The hotkey file has to be given again when the activation key
+    /// changes, since its bindings resolve `mod` through it.
+    pub fn use_settings(
+        &mut self,
+        indicators: bool,
+        borders: paneleter_core::BorderConfig,
+        overlay: paneleter_core::OverlayConfig,
+        activation: &paneleter_core::ActivationKey,
+    ) {
+        if let Some(previous) = &mut self.indicators {
+            previous.sync(Vec::new());
+        }
+        self.indicators = indicators.then(|| Indicators::new(self.mtm, borders));
+        self.time_indicators();
+        self.overlay.hide();
+        self.overlay = PanelOverlay::new(self.mtm, overlay);
+        if &self.activation != activation {
+            self.activation = activation.clone();
+            self.activation_held = false;
+            self.grab = None;
+            if !self.state.is_paused() {
+                self.watch_input();
+            }
+        }
+        self.sync_indicators();
+    }
+
+    fn time_indicators(&mut self) {
+        if let Some(timer) = self.indicator_timer.take() {
+            timer.invalidate();
+        }
+        if !self
+            .indicators
+            .as_ref()
+            .is_some_and(Indicators::borders_enabled)
+        {
+            return;
+        }
+        let weak = self.this.clone();
+        let block = RcBlock::new(move |_: NonNull<NSTimer>| {
+            if let Some(session) = weak.upgrade()
+                && let Ok(mut session) = session.try_borrow_mut()
+            {
+                session.sync_indicators();
+            }
+        });
+        // SAFETY: the timer and its callback stay on the main thread.
+        self.indicator_timer =
+            Some(unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block) });
     }
 
     /// Binds the hotkeys of `file` in place of those bound before, and
