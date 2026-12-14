@@ -121,9 +121,10 @@ read, a placed window stays assigned.
 
 ## Swapping windows
 
-`swap <direction>` uses the same neighboring panel as `move`. It exchanges
-the focused window with the front window there, leaving the other windows
-in each stack in place. An empty destination acts like a move. The focused
+`swap <direction>` exchanges the focused window with the window `focus` would
+reach in that direction, so an empty panel in between does not stop it. It
+leaves the other windows in each stack in place. With no window that way, it
+acts like `move`, into the empty neighboring panel. The focused
 window keeps the focus. Unplaced source and destination windows use the
 panels at their centers; swapping places them in the destination panels.
 The original free frames remain available through `toggle`.

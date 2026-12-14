@@ -1854,6 +1854,17 @@ mod window_swapping {
     }
 
     #[test]
+    fn swaps_with_the_window_seen_in_that_direction_past_an_empty_panel() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "3");
+        focus(&mut state, 1);
+        swap(&mut state, "right");
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(0));
+    }
+
+    #[test]
     fn an_empty_target_is_a_move_and_the_edge_is_a_no_op_by_default() {
         let mut state = state();
         placed(&mut state, 1, "1");

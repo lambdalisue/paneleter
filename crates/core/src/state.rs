@@ -609,8 +609,8 @@ impl State {
             }
             Event::Request(Request::Swap(direction)) => {
                 if let Some((window, space, panel, layout)) = self.focused_at_panel() {
-                    let destination = layout
-                        .move_target(panel, direction)
+                    let destination = self
+                        .swap_target(space, layout, panel, direction)
                         .map(|target| (space, target))
                         .or_else(|| {
                             if !self.file.navigation.move_cross_display {
@@ -802,7 +802,7 @@ impl State {
                     Lead::Move,
                 ),
                 Request::Swap(direction) => (
-                    from.and_then(|from| layout.move_target(from, *direction)),
+                    from.and_then(|from| self.swap_target(space, layout, from, *direction)),
                     Lead::Swap,
                 ),
                 _ => continue,
@@ -1074,6 +1074,21 @@ impl State {
         let frame = self.windows.get(&window)?.frame?;
         let (screen, layout) = self.layout_of_space(space)?;
         layout.panel_at_center(self.file.grid, self.file.gap, screen.frame, frame)
+    }
+
+    /// The panel a swap toward `direction` exchanges with: the nearest
+    /// window seen that way, past empty panels, or else the empty neighbour.
+    fn swap_target(
+        &self,
+        space: SpaceId,
+        layout: &Layout,
+        panel: usize,
+        direction: Direction,
+    ) -> Option<usize> {
+        let occupied = self.focus_stacks(space, layout).into_keys().collect();
+        layout
+            .focus_target(self.file.grid, &occupied, panel, direction)
+            .or_else(|| layout.move_target(panel, direction))
     }
 
     fn focused_at_panel(&self) -> Option<(WindowId, SpaceId, usize, &Layout)> {
