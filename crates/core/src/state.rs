@@ -111,6 +111,7 @@ pub enum Request {
     FocusStack(StackDirection),
     Move(Direction),
     Swap(Direction),
+    SwapPanel(String),
     Focus(Direction),
     MoveDisplay(Direction),
     FocusDisplay(Direction),
@@ -627,18 +628,19 @@ impl State {
                             Some((target_space, target))
                         });
                     if let Some((target_space, target)) = destination {
-                        let other = self.layout_of_space(target_space).and_then(|(_, layout)| {
-                            self.focus_stacks(target_space, layout)
-                                .get(&target)
-                                .and_then(|stack| stack.last().map(|(_, id)| *id))
-                        });
-                        if let Some(other) = other {
-                            self.put(other, space, panel);
-                        }
-                        self.put(window, target_space, target);
+                        self.exchange(window, (space, panel), (target_space, target));
                         dirty.insert(space);
                         dirty.insert(target_space);
                     }
+                }
+            }
+            Event::Request(Request::SwapPanel(reference)) => {
+                if let Some((window, space, panel, layout)) = self.focused_at_panel()
+                    && let Some(target) = layout.panel(&reference)
+                    && target != panel
+                {
+                    self.exchange(window, (space, panel), (space, target));
+                    dirty.insert(space);
                 }
             }
             Event::Request(Request::Move(direction)) => {
@@ -791,6 +793,7 @@ impl State {
             let (target, kind) = match request {
                 Request::FocusPanel(reference) => (layout.panel(reference), Lead::Focus),
                 Request::Place(reference) => (layout.panel(reference), Lead::Move),
+                Request::SwapPanel(reference) => (layout.panel(reference), Lead::Swap),
                 Request::Focus(direction) => (
                     from.and_then(|from| {
                         layout.focus_target(self.file.grid, &occupied, from, *direction)
@@ -1074,6 +1077,25 @@ impl State {
         let frame = self.windows.get(&window)?.frame?;
         let (screen, layout) = self.layout_of_space(space)?;
         layout.panel_at_center(self.file.grid, self.file.gap, screen.frame, frame)
+    }
+
+    /// Puts `window` into the target panel and the front window there, if
+    /// any, into the panel `window` leaves.
+    fn exchange(
+        &mut self,
+        window: WindowId,
+        (space, panel): (SpaceId, usize),
+        (target_space, target): (SpaceId, usize),
+    ) {
+        let other = self.layout_of_space(target_space).and_then(|(_, layout)| {
+            self.focus_stacks(target_space, layout)
+                .get(&target)
+                .and_then(|stack| stack.last().map(|(_, id)| *id))
+        });
+        if let Some(other) = other {
+            self.put(other, space, panel);
+        }
+        self.put(window, target_space, target);
     }
 
     /// The panel a swap toward `direction` exchanges with: the nearest

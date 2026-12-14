@@ -27,6 +27,7 @@ nothing.
 | `place --center`              | Places the window in the panel at its center                                      |
 | `place <panel>`               | Sends the window to a panel, named by its number or alias                         |
 | `swap <direction>`            | Exchanges the focused window with the front window in the neighboring panel       |
+| `swap panel <panel>`          | Exchanges the focused window with the front window in a panel, named by its number or alias |
 | `move <direction>`            | Sends the window to the panel next to its own                                     |
 | `move display <direction>`    | Sends the window to the display next to its own                                   |
 | `focus stack <next/previous>` | Focuses the next or previous window in the same panel                             |
@@ -128,6 +129,10 @@ acts like `move`, into the empty neighboring panel. The focused
 window keeps the focus. Unplaced source and destination windows use the
 panels at their centers; swapping places them in the destination panels.
 The original free frames remain available through `toggle`.
+
+`swap panel <panel>` exchanges the same way with the front window of the named
+panel on the focused window's display and Space. An empty panel acts like
+`place`; the window's own panel leaves everything as it is.
 
 `navigation.move_cross_display` also controls whether a swap may continue
 to the neighboring display when no panel is available on the current one.

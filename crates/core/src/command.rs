@@ -42,6 +42,7 @@ impl FromStr for Request {
                 }
             }
             ["focus", "panel", rest @ ..] => argument(rest, "panel").map(Request::FocusPanel),
+            ["swap", "panel", rest @ ..] => argument(rest, "panel").map(Request::SwapPanel),
             ["swap", rest @ ..] => direction(rest).map(Request::Swap),
             ["move", rest @ ..] => direction(rest).map(Request::Move),
             ["focus", rest @ ..] => direction(rest).map(Request::Focus),

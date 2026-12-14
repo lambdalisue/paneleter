@@ -23,7 +23,7 @@ fn daily_use_binds_every_requested_navigation_command() {
     let file: HotkeyFile = include_str!("../../../examples/daily-use/hotkeys.toml")
         .parse()
         .unwrap();
-    assert_eq!(file.bindings.len(), 48);
+    assert_eq!(file.bindings.len(), 60);
     assert_eq!(
         file.bindings[&"ctrl-alt-return".parse().unwrap()],
         Request::TogglePlacement
@@ -77,6 +77,10 @@ fn daily_use_binds_every_requested_navigation_command() {
             file.bindings[&format!("ctrl-alt-{number}").parse().unwrap()],
             Request::Place(number.to_string())
         );
+        assert_eq!(
+            file.bindings[&format!("alt-shift-{number}").parse().unwrap()],
+            Request::SwapPanel(number.to_string())
+        );
     }
     for key in ["insert", "home", "pageup", "delete", "end", "pagedown"] {
         assert_eq!(
@@ -86,6 +90,10 @@ fn daily_use_binds_every_requested_navigation_command() {
         assert_eq!(
             file.bindings[&format!("ctrl-alt-{key}").parse().unwrap()],
             Request::Place(key.to_owned())
+        );
+        assert_eq!(
+            file.bindings[&format!("alt-shift-{key}").parse().unwrap()],
+            Request::SwapPanel(key.to_owned())
         );
     }
     assert_eq!(

@@ -32,6 +32,7 @@ usage: paneleter daemon [--config PATH] [--layouts PATH] [--hotkeys PATH]
        paneleter toggle
        paneleter move <direction>
        paneleter swap <direction>
+       paneleter swap panel <panel>
        paneleter move display <direction>
        paneleter focus stack <next/previous>
        paneleter focus panel <panel>

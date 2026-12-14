@@ -225,6 +225,7 @@ mod commands {
             ("place main", Request::Place("main".into())),
             ("move left", Request::Move(Direction::Left)),
             ("swap left", Request::Swap(Direction::Left)),
+            ("swap panel home", Request::SwapPanel("home".into())),
             ("move right", Request::Move(Direction::Right)),
             ("move up", Request::Move(Direction::Up)),
             ("move down", Request::Move(Direction::Down)),
@@ -330,6 +331,7 @@ fn insert_hotkeys_round_trip() {
 fn panel_focus_requires_exactly_one_panel_and_layout_next_takes_no_arguments() {
     assert!(command_error("focus panel").contains("needs a panel"));
     assert!(command_error("focus panel 1 2").contains("more words"));
+    assert!(command_error("swap panel").contains("needs a panel"));
     assert!("layout next extra".parse::<Request>().is_err());
 }
 

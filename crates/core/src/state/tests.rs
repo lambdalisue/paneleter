@@ -1864,6 +1864,40 @@ mod window_swapping {
         assert_eq!(state.windows[&WindowId(2)].panel, Some(0));
     }
 
+    fn swap_panel(state: &mut State, panel: &str) -> Vec<Effect> {
+        state.handle(Event::Request(Request::SwapPanel(panel.to_owned())))
+    }
+
+    #[test]
+    fn swaps_with_the_front_window_of_a_named_panel() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "3");
+        focus(&mut state, 1);
+        assert!(!swap_panel(&mut state, "3").is_empty());
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(0));
+        assert_eq!(state.focused, Some(WindowId(1)));
+    }
+
+    #[test]
+    fn a_named_panel_is_found_by_its_alias_and_an_empty_one_is_a_move() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        swap_panel(&mut state, "left");
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(0));
+    }
+
+    #[test]
+    fn swapping_with_its_own_or_an_unknown_panel_does_nothing() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "1");
+        assert_eq!(swap_panel(&mut state, "1"), []);
+        assert_eq!(swap_panel(&mut state, "9"), []);
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(0));
+    }
+
     #[test]
     fn an_empty_target_is_a_move_and_the_edge_is_a_no_op_by_default() {
         let mut state = state();
@@ -2501,6 +2535,7 @@ mod panel_hints {
             alt-l = "focus right"
             ctrl-alt-l = "move right"
             alt-shift-l = "swap right"
+            alt-shift-3 = "swap panel 3"
             alt-h = "focus left"
             "#
             .parse()
@@ -2533,7 +2568,7 @@ mod panel_hints {
                     &hotkeys(&["ctrl-alt-l"]),
                     &hotkeys(&["alt-shift-l"]),
                 ),
-                (3, &hotkeys(&[]), &hotkeys(&[]), &hotkeys(&[])),
+                (3, &hotkeys(&[]), &hotkeys(&[]), &hotkeys(&["alt-shift-3"])),
             ]
         );
     }
