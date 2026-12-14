@@ -184,7 +184,6 @@ impl Started {
             Outcome::Failed(problem) => return Err(format!("{}: {problem}", layouts.display())),
             Outcome::Same => unreachable!("a first read either changes or fails"),
         };
-        warn_about(&layouts, &file);
         let snapshot_dir = options
             .snapshot_dir
             .clone()
@@ -392,7 +391,6 @@ fn reload_layouts(session: &RefCell<Session>, path: &Path, reload: &mut Reload) 
     match reload.take::<LayoutFile>(std::fs::read_to_string(path)) {
         Outcome::Same => {}
         Outcome::Changed(file) => {
-            warn_about(path, &file);
             let Ok(mut session) = session.try_borrow_mut() else {
                 return;
             };
@@ -436,12 +434,6 @@ fn reload_hotkeys(
         Outcome::Failed(problem) => {
             tracing::warn!(file = %path.display(), %problem, "kept the hotkeys in effect");
         }
-    }
-}
-
-fn warn_about(path: &Path, file: &LayoutFile) {
-    for warning in &file.warnings {
-        tracing::warn!(file = %path.display(), %warning);
     }
 }
 

@@ -70,12 +70,8 @@ rows = [1, 3]
 "#
     .parse()
     .unwrap();
-    let areas = file.layouts["work"].areas(
-        file.grid,
-        file.gap,
-        screen(940, 840),
-        &BTreeSet::from([0, 1, 2, 3]),
-    );
+    let areas =
+        file.layouts["work"].areas(file.gap, screen(940, 840), &BTreeSet::from([0, 1, 2, 3]));
     let rect = |x, y, w, h| Rect { x, y, w, h };
     assert_eq!(areas[&0], rect(10, 10, 300, 200));
     assert_eq!(areas[&1], rect(330, 10, 600, 200));
@@ -102,12 +98,7 @@ rows = [1, 1]
     .parse()
     .unwrap();
     let layout = &file.layouts["work"];
-    let areas = layout.areas(
-        file.grid,
-        file.gap,
-        screen(200, 100),
-        &BTreeSet::from([0, 1, 2, 3]),
-    );
+    let areas = layout.areas(file.gap, screen(200, 100), &BTreeSet::from([0, 1, 2, 3]));
     let corners: Vec<_> = (0..4).map(|i| (areas[&i].x, areas[&i].y)).collect();
     assert_eq!(corners, [(0, 0), (100, 0), (0, 50), (100, 50)]);
 }
@@ -167,7 +158,7 @@ fn downward_expansion_keeps_width_top_and_panel_identity() {
     let file: LayoutFile = "gap = 0".parse().unwrap();
     let layout = &file.layouts["wide-center"];
     let occupied = BTreeSet::from([1]);
-    let expanded = layout.areas(file.grid, file.gap, screen(1200, 800), &occupied);
+    let expanded = layout.areas(file.gap, screen(1200, 800), &occupied);
     assert_eq!(
         expanded[&1],
         Rect {
@@ -177,12 +168,7 @@ fn downward_expansion_keeps_width_top_and_panel_identity() {
             h: 800
         }
     );
-    let both = layout.areas(
-        file.grid,
-        file.gap,
-        screen(1200, 800),
-        &BTreeSet::from([1, 4]),
-    );
+    let both = layout.areas(file.gap, screen(1200, 800), &BTreeSet::from([1, 4]));
     assert_eq!(
         both[&1],
         Rect {

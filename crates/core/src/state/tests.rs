@@ -9,23 +9,35 @@ const SCREEN: Rect = Rect {
 const MAIN: DisplayId = DisplayId(1);
 const SPACE: SpaceId = SpaceId(10);
 
-// Panel 1 fills the left half; panels 2 and 3 split the right half, and 2
-// grows down over 3 while 3 is empty.
+// Panels 1 and 3 split the left half, panels 2 and 4 the right half, and an
+// occupied panel grows down over the empty one below it.
 const CONFIG: &str = r#"
-cols = 2
-rows = 2
+gap = 0
 
-[displays.main]
-match = "Main"
+[layouts.two]
+columns = [1, 1]
+rows = [1, 1]
+aliases = { left = 1 }
+
+[layouts.one]
+columns = [1]
+rows = [1]
+"#;
+
+// Displays named Main switch between the layouts above, and those named Side
+// keep the first; any other display switches among the built-in ones.
+const RULES: &str = r#"
+version = 1
+
+[[display_rules]]
+name = "main"
+match = [{ field = "name", equals = "Main" }]
 layouts = ["two", "one"]
 
-[layouts]
-two = [
-  { x = 0, y = 0, w = 1, h = 2, alias = "left" },
-  { x = 1, y = 0, w = 1, h = 1 },
-  { x = 1, y = 1, w = 1, h = 1 },
-]
-one = [{ x = 0, y = 0, w = 2, h = 2 }]
+[[display_rules]]
+name = "side"
+match = [{ field = "name", equals = "Side" }]
+layouts = ["two"]
 "#;
 
 fn rect(x: i32, y: i32, w: i32, h: i32) -> Rect {
@@ -49,9 +61,34 @@ fn display(id: DisplayId, name: &str, space: SpaceId) -> DisplayInfo {
     }
 }
 
+/// A display paneleter gives no layout, as it does one without an area.
+fn unmanaged(id: DisplayId, space: SpaceId) -> DisplayInfo {
+    DisplayInfo {
+        bounds: rect(0, 0, 0, 0),
+        ..display(id, "Unmanaged", space)
+    }
+}
+
+/// Puts `rules` in effect for the displays now connected.
+fn follow_rules(state: &mut State, rules: &str) -> Vec<Effect> {
+    let rules: crate::RulesFile = rules.parse().expect("the rules should load");
+    let observations = state.rule_observations(&[]);
+    state
+        .configure_display_rules(&rules, &observations)
+        .expect("the rules should apply")
+}
+
+/// Reports `displays` and puts the display rules in effect for them again,
+/// as the platform does whenever displays change.
+fn connect(state: &mut State, displays: Vec<DisplayInfo>) -> Vec<Effect> {
+    let mut effects = state.handle(Event::DisplaysChanged(displays));
+    effects.extend(follow_rules(state, RULES));
+    effects
+}
+
 fn state_with(config: &str) -> State {
     let mut state = State::new(config.parse().expect("the file should load"));
-    state.handle(Event::DisplaysChanged(vec![display(MAIN, "Main", SPACE)]));
+    connect(&mut state, vec![display(MAIN, "Main", SPACE)]);
     state
 }
 
@@ -120,7 +157,7 @@ mod windows {
         placed(&mut state, 1, "2");
         open(&mut state, 2);
         assert_eq!(
-            place(&mut state, "3"),
+            place(&mut state, "4"),
             [
                 set(1, rect(600, 0, 600, 450)),
                 set(2, rect(600, 450, 600, 450))
@@ -132,7 +169,7 @@ mod windows {
     fn placing_into_a_panel_the_layout_lacks_does_nothing() {
         let mut state = state();
         open(&mut state, 1);
-        assert_eq!(place(&mut state, "4"), []);
+        assert_eq!(place(&mut state, "5"), []);
         assert_eq!(place(&mut state, "right"), []);
     }
 
@@ -145,7 +182,7 @@ mod windows {
     fn closing_a_window_lets_the_panel_above_grow_back() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         assert_eq!(
             state.handle(Event::WindowClosed {
                 window: WindowId(2)
@@ -210,7 +247,7 @@ mod moved_by_hand {
     fn a_window_moved_by_hand_is_released_and_the_others_regrow() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         assert_eq!(
             moved(&mut state, 2, rect(100, 100, 500, 400)),
             [set(1, rect(600, 0, 600, 900))]
@@ -268,17 +305,17 @@ mod dragged_by_hand {
     fn a_move_during_a_drag_keeps_the_panel() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         drag_started(&mut state, 2);
         assert_eq!(moved(&mut state, 2, rect(100, 100, 500, 400)), []);
-        assert_eq!(panel_of(&state, 2), Some(3));
+        assert_eq!(panel_of(&state, 2), Some(4));
     }
 
     #[test]
     fn a_drag_that_moved_releases_the_window_when_it_ends() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         drag_started(&mut state, 2);
         moved(&mut state, 2, rect(100, 100, 500, 400));
         assert_eq!(drag_ended(&mut state, 2), [set(1, rect(600, 0, 600, 900))]);
@@ -298,7 +335,7 @@ mod dragged_by_hand {
     fn the_dragged_window_is_left_alone_until_the_drag_ends() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         drag_started(&mut state, 1);
         assert_eq!(
             state.handle(Event::WindowClosed {
@@ -313,7 +350,7 @@ mod dragged_by_hand {
     fn a_drag_to_another_space_takes_effect_when_it_ends() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         let other = SpaceId(11);
         state.handle(Event::SpaceShown {
             display: MAIN,
@@ -338,7 +375,7 @@ mod dragged_by_hand {
     fn a_window_closed_during_its_drag_ends_the_drag() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         drag_started(&mut state, 2);
         assert_eq!(
             state.handle(Event::WindowClosed {
@@ -395,9 +432,10 @@ mod dropped_on_a_panel {
         assert_eq!(
             state.panel_areas(),
             [
-                area(1, Some("left"), rect(0, 0, 600, 900)),
+                area(1, Some("left"), rect(0, 0, 600, 450)),
                 area(2, None, rect(600, 0, 600, 450)),
-                area(3, None, rect(600, 450, 600, 450)),
+                area(3, None, rect(0, 450, 600, 450)),
+                area(4, None, rect(600, 450, 600, 450)),
             ]
         );
     }
@@ -405,7 +443,7 @@ mod dropped_on_a_panel {
     #[test]
     fn an_unmanaged_display_lists_no_panels() {
         let mut state = state();
-        state.handle(Event::DisplaysChanged(vec![display(MAIN, "Other", SPACE)]));
+        connect(&mut state, vec![unmanaged(MAIN, SPACE)]);
         assert_eq!(state.panel_areas(), []);
     }
 
@@ -413,14 +451,17 @@ mod dropped_on_a_panel {
     fn only_the_display_under_a_point_lists_its_panels() {
         let side = DisplayId(2);
         let mut state = state();
-        state.handle(Event::DisplaysChanged(vec![
-            display(MAIN, "Main", SPACE),
-            DisplayInfo {
-                frame: rect(1200, 0, 1200, 900),
-                bounds: rect(1200, 0, 1200, 900),
-                ..display(side, "Main", SpaceId(20))
-            },
-        ]));
+        connect(
+            &mut state,
+            vec![
+                display(MAIN, "Main", SPACE),
+                DisplayInfo {
+                    frame: rect(1200, 0, 1200, 900),
+                    bounds: rect(1200, 0, 1200, 900),
+                    ..display(side, "Main", SpaceId(20))
+                },
+            ],
+        );
         let numbers = |point| {
             state
                 .panel_areas_at(point)
@@ -430,11 +471,11 @@ mod dropped_on_a_panel {
         };
         assert_eq!(
             numbers(Point { x: 100, y: 100 }),
-            [(MAIN, 1), (MAIN, 2), (MAIN, 3)]
+            [(MAIN, 1), (MAIN, 2), (MAIN, 3), (MAIN, 4)]
         );
         assert_eq!(
             numbers(Point { x: 1300, y: 100 }),
-            [(side, 1), (side, 2), (side, 3)]
+            [(side, 1), (side, 2), (side, 3), (side, 4)]
         );
         assert_eq!(numbers(Point { x: 3000, y: 100 }), []);
     }
@@ -444,14 +485,14 @@ mod dropped_on_a_panel {
         let state = state();
         assert_eq!(
             state.panel_at(Point { x: 900, y: 600 }),
-            Some(area(3, None, rect(600, 450, 600, 450)))
+            Some(area(4, None, rect(600, 450, 600, 450)))
         );
         assert_eq!(state.panel_at(Point { x: 1300, y: 600 }), None);
     }
 
     #[test]
     fn a_gap_between_panels_is_no_target() {
-        let config = CONFIG.replace("rows = 2", "rows = 2\ngap = 10");
+        let config = CONFIG.replace("gap = 0", "gap = 10");
         let state = state_with(&config);
         assert_eq!(state.panel_at(Point { x: 600, y: 300 }), None);
     }
@@ -460,7 +501,7 @@ mod dropped_on_a_panel {
     fn a_drop_puts_the_window_into_the_panel_under_the_point() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         drag(&mut state, 2, rect(100, 100, 500, 400));
         assert_eq!(
             dropped(&mut state, 2, 300, 400),
@@ -491,7 +532,7 @@ mod dropped_on_a_panel {
         });
         drag(&mut state, 1, rect(700, 500, 300, 300));
         dropped(&mut state, 1, 900, 600);
-        assert_eq!(panel_of(&state, 1), Some(3));
+        assert_eq!(panel_of(&state, 1), Some(4));
         assert_eq!(
             state.handle(Event::Request(Request::TogglePlacement)),
             [set(1, rect(100, 100, 300, 300))]
@@ -520,7 +561,7 @@ mod dropped_on_a_panel {
     fn a_drop_with_no_target_ends_the_drag_as_a_manual_move() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         drag(&mut state, 2, rect(100, 100, 500, 400));
         assert_eq!(
             dropped(&mut state, 2, 1300, 400),
@@ -534,14 +575,17 @@ mod dropped_on_a_panel {
         let side = DisplayId(2);
         let side_space = SpaceId(20);
         let mut state = state();
-        state.handle(Event::DisplaysChanged(vec![
-            display(MAIN, "Main", SPACE),
-            DisplayInfo {
-                frame: rect(1200, 0, 1200, 900),
-                bounds: rect(1200, 0, 1200, 900),
-                ..display(side, "Main", side_space)
-            },
-        ]));
+        connect(
+            &mut state,
+            vec![
+                display(MAIN, "Main", SPACE),
+                DisplayInfo {
+                    frame: rect(1200, 0, 1200, 900),
+                    bounds: rect(1200, 0, 1200, 900),
+                    ..display(side, "Main", side_space)
+                },
+            ],
+        );
         placed(&mut state, 1, "2");
         drag(&mut state, 1, rect(1300, 100, 500, 400));
         assert_eq!(
@@ -572,13 +616,11 @@ mod layouts {
 
     #[test]
     fn a_layout_not_listed_for_the_display_is_refused() {
-        let src = CONFIG
-            .replace(
-                "[layouts]",
-                "[displays.other]\nlayouts = [\"one\"]\n\n[layouts]",
-            )
-            .replace("layouts = [\"two\", \"one\"]", "layouts = [\"two\"]");
-        let mut state = state_with(&src);
+        let mut state = state();
+        follow_rules(
+            &mut state,
+            &RULES.replace("[\"two\", \"one\"]", "[\"two\"]"),
+        );
         placed(&mut state, 1, "1");
         assert_eq!(layout_use(&mut state, "one"), []);
     }
@@ -599,21 +641,20 @@ mod layouts {
         let mut state = state();
         placed(&mut state, 1, "1");
         layout_use(&mut state, "one");
-        let config = CONFIG.replace("gap", "").parse().unwrap();
+        let config = CONFIG.parse().unwrap();
         assert_eq!(state.handle(Event::LayoutFileChanged(config)), []);
     }
 
     #[test]
-    fn a_reload_goes_back_to_the_first_layout_when_the_one_in_effect_is_gone() {
+    fn a_rule_change_goes_back_to_the_first_layout_when_the_one_in_effect_is_gone() {
         let mut state = state();
         placed(&mut state, 1, "1");
         layout_use(&mut state, "one");
-        let config = CONFIG
-            .replace("layouts = [\"two\", \"one\"]", "layouts = [\"two\"]")
-            .parse()
-            .unwrap();
         assert_eq!(
-            state.handle(Event::LayoutFileChanged(config)),
+            follow_rules(
+                &mut state,
+                &RULES.replace("[\"two\", \"one\"]", "[\"two\"]")
+            ),
             [set(1, rect(0, 0, 600, 900))]
         );
     }
@@ -622,10 +663,7 @@ mod layouts {
     fn a_reload_applies_changed_panels() {
         let mut state = state();
         placed(&mut state, 1, "1");
-        let config = CONFIG
-            .replace("rows = 2", "rows = 2\ngap = 10")
-            .parse()
-            .unwrap();
+        let config = CONFIG.replace("gap = 0", "gap = 10").parse().unwrap();
         assert_eq!(
             state.handle(Event::LayoutFileChanged(config)),
             [set(1, rect(10, 10, 585, 880))]
@@ -637,13 +675,9 @@ mod displays_and_spaces {
     use super::*;
 
     #[test]
-    fn windows_on_a_display_without_an_entry_are_left_alone() {
+    fn windows_on_a_display_without_a_layout_are_left_alone() {
         let mut state = state();
-        state.handle(Event::DisplaysChanged(vec![display(
-            MAIN,
-            "Elsewhere",
-            SPACE,
-        )]));
+        connect(&mut state, vec![unmanaged(MAIN, SPACE)]);
         open(&mut state, 1);
         assert_eq!(place(&mut state, "1"), []);
     }
@@ -662,14 +696,14 @@ mod displays_and_spaces {
             space: other,
         });
         focus(&mut state, 2);
-        assert_eq!(place(&mut state, "3"), [set(2, rect(600, 450, 600, 450))]);
+        assert_eq!(place(&mut state, "4"), [set(2, rect(600, 450, 600, 450))]);
     }
 
     #[test]
     fn a_window_taken_to_another_space_keeps_its_panel_there() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         let other = SpaceId(11);
         state.handle(Event::SpaceShown {
             display: MAIN,
@@ -721,7 +755,7 @@ mod directions {
     }
 
     #[test]
-    fn move_toward_the_edge_of_the_grid_does_nothing() {
+    fn move_toward_the_edge_of_the_screen_does_nothing() {
         let mut state = state();
         placed(&mut state, 1, "1");
         assert_eq!(request(&mut state, Request::Move(Direction::Left)), []);
@@ -788,18 +822,19 @@ mod across_displays {
     pub(super) const SIDE_SPACE: SpaceId = SpaceId(20);
 
     /// The main display with a smaller one to its left.
-    pub(super) fn two_displays(side_name: &str) -> State {
-        let src = CONFIG.replace(
-            "[layouts]",
-            "[displays.side]\nmatch = \"Side\"\nlayouts = [\"two\"]\n\n[layouts]",
-        );
-        let mut state = state_with(&src);
-        let mut side = display(SIDE, side_name, SIDE_SPACE);
+    pub(super) fn two_displays() -> State {
+        two_displays_with(display(SIDE, "Side", SIDE_SPACE))
+    }
+
+    /// The main display with one to its left that has no layout.
+    pub(super) fn beside_an_unmanaged_display() -> State {
+        two_displays_with(unmanaged(SIDE, SIDE_SPACE))
+    }
+
+    fn two_displays_with(mut side: DisplayInfo) -> State {
+        let mut state = state();
         side.frame = rect(-1000, 0, 1000, 800);
-        state.handle(Event::DisplaysChanged(vec![
-            display(MAIN, "Main", SPACE),
-            side,
-        ]));
+        connect(&mut state, vec![display(MAIN, "Main", SPACE), side]);
         state
     }
 
@@ -809,8 +844,8 @@ mod across_displays {
 
     #[test]
     fn move_display_enters_the_panel_on_the_near_edge_closest_to_where_the_window_was() {
-        let mut state = two_displays("Side");
-        placed(&mut state, 1, "3");
+        let mut state = two_displays();
+        placed(&mut state, 1, "4");
         assert_eq!(
             request(&mut state, Request::MoveDisplay(Direction::Left)),
             [set(1, rect(-500, 400, 500, 400))]
@@ -819,8 +854,10 @@ mod across_displays {
 
     #[test]
     fn a_tie_on_the_near_edge_goes_to_the_upper_panel() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         placed(&mut state, 1, "1");
+        // The single panel of `one` lies level with both panels on the edge.
+        request(&mut state, Request::LayoutUse("one".to_owned()));
         assert_eq!(
             request(&mut state, Request::MoveDisplay(Direction::Left)),
             [set(1, rect(-500, 0, 500, 800))]
@@ -829,9 +866,9 @@ mod across_displays {
 
     #[test]
     fn the_window_left_behind_lets_the_others_regrow() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         assert_eq!(
             request(&mut state, Request::MoveDisplay(Direction::Left)),
             [
@@ -843,7 +880,7 @@ mod across_displays {
 
     #[test]
     fn move_display_toward_no_display_does_nothing() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         placed(&mut state, 1, "1");
         assert_eq!(
             request(&mut state, Request::MoveDisplay(Direction::Right)),
@@ -853,7 +890,7 @@ mod across_displays {
 
     #[test]
     fn a_display_left_alone_is_no_destination() {
-        let mut state = two_displays("Elsewhere");
+        let mut state = beside_an_unmanaged_display();
         placed(&mut state, 1, "1");
         assert_eq!(
             request(&mut state, Request::MoveDisplay(Direction::Left)),
@@ -863,7 +900,7 @@ mod across_displays {
 
     #[test]
     fn focus_display_returns_to_the_window_last_focused_there() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         state.handle(Event::WindowOpened {
             window: WindowId(5),
             space: SIDE_SPACE,
@@ -880,7 +917,7 @@ mod across_displays {
 
     #[test]
     fn focus_display_without_a_window_focused_there_reports_nothing_to_focus() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         placed(&mut state, 1, "1");
         assert_eq!(
             request(&mut state, Request::FocusDisplay(Direction::Left)),
@@ -890,7 +927,7 @@ mod across_displays {
 
     #[test]
     fn focus_display_skips_a_window_that_has_since_left_that_display() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         state.handle(Event::WindowOpened {
             window: WindowId(5),
             space: SIDE_SPACE,
@@ -913,7 +950,7 @@ mod focus_history {
 
     #[test]
     fn a_focused_window_sent_to_another_display_is_the_one_focus_returns_to_there() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         state.handle(Event::WindowOpened {
             window: WindowId(5),
             space: SIDE_SPACE,
@@ -932,7 +969,7 @@ mod focus_history {
 
     #[test]
     fn a_focused_window_the_system_moves_to_another_display_is_the_one_focus_returns_to_there() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         state.handle(Event::WindowOpened {
             window: WindowId(5),
             space: SIDE_SPACE,
@@ -1079,7 +1116,7 @@ mod direct_panel_focus {
     fn empty_unknown_and_out_of_range_panels_report_nothing_to_focus() {
         let mut state = state();
         placed(&mut state, 1, "1");
-        for panel in ["2", "missing", "0", "4"] {
+        for panel in ["2", "missing", "0", "5"] {
             assert_eq!(request(&mut state, panel), [Effect::NothingToFocus]);
         }
     }
@@ -1096,10 +1133,13 @@ mod direct_panel_focus {
     fn focus_stays_on_the_current_space_and_display() {
         let mut state = state();
         placed(&mut state, 1, "1");
-        state.handle(Event::DisplaysChanged(vec![
-            display(MAIN, "Main", SPACE),
-            display(DisplayId(2), "Main", SpaceId(20)),
-        ]));
+        connect(
+            &mut state,
+            vec![
+                display(MAIN, "Main", SPACE),
+                display(DisplayId(2), "Main", SpaceId(20)),
+            ],
+        );
         state.handle(Event::WindowSpaceChanged {
             window: WindowId(1),
             space: SpaceId(20),
@@ -1142,10 +1182,13 @@ mod layout_cycling {
     #[test]
     fn changes_only_the_focused_display_even_when_the_window_is_unplaced() {
         let mut state = state();
-        state.handle(Event::DisplaysChanged(vec![
-            display(MAIN, "Main", SPACE),
-            display(DisplayId(2), "Main", SpaceId(20)),
-        ]));
+        connect(
+            &mut state,
+            vec![
+                display(MAIN, "Main", SPACE),
+                display(DisplayId(2), "Main", SpaceId(20)),
+            ],
+        );
         open(&mut state, 1);
         assert!(next(&mut state).is_empty());
         assert_eq!(state.screens[&MAIN].layout.as_deref(), Some("one"));
@@ -1154,7 +1197,11 @@ mod layout_cycling {
 
     #[test]
     fn a_single_layout_does_not_move_windows() {
-        let mut state = state_with(&CONFIG.replace("[\"two\", \"one\"]", "[\"two\"]"));
+        let mut state = state();
+        follow_rules(
+            &mut state,
+            &RULES.replace("[\"two\", \"one\"]", "[\"two\"]"),
+        );
         placed(&mut state, 1, "1");
         assert!(next(&mut state).is_empty());
         assert_eq!(state.screens[&MAIN].layout.as_deref(), Some("two"));
@@ -1167,11 +1214,7 @@ mod layout_cycling {
         open(&mut state, 1);
         state.handle(Event::UnmanagedFocused);
         assert!(next(&mut state).is_empty());
-        state.handle(Event::DisplaysChanged(vec![display(
-            MAIN,
-            "Unmanaged",
-            SPACE,
-        )]));
+        connect(&mut state, vec![unmanaged(MAIN, SPACE)]);
         focus(&mut state, 1);
         assert!(next(&mut state).is_empty());
         assert_eq!(state.screens[&MAIN].layout, None);
@@ -1290,7 +1333,7 @@ mod free_window_placement {
     }
 
     #[test]
-    fn a_free_window_at_the_grid_edge_stays_free_without_a_neighbor() {
+    fn a_free_window_at_the_screen_edge_stays_free_without_a_neighbor() {
         let mut state = state();
         free_at(&mut state, rect(650, 550, 200, 200));
         assert!(
@@ -1313,7 +1356,7 @@ mod free_window_placement {
             state.handle(Event::Request("place --center".parse().unwrap())),
             [set(1, rect(600, 450, 600, 450))]
         );
-        assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(3));
     }
 
     #[test]
@@ -1329,7 +1372,7 @@ mod free_window_placement {
     fn assigned_windows_keep_their_panel_as_the_movement_origin() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        // Panel 2 borrows panel 3, so its visible center is in the bottom half.
+        // Panel 2 borrows panel 4, so its visible center is in the bottom half.
         assert_eq!(
             state.handle(Event::Request(Request::Move(Direction::Down))),
             [set(1, rect(600, 450, 600, 450))]
@@ -1353,59 +1396,53 @@ fn an_initial_observed_frame_enables_center_placement_without_a_manual_move() {
         window: WindowId(1),
         frame: rect(600, 450, 600, 450),
     });
-    assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+    assert_eq!(state.windows[&WindowId(1)].panel, Some(3));
 }
 
 mod layout_remapping {
     use super::*;
 
-    const DAILY: &str = r#"# A shared 12x6 grid allows equal thirds, halves and 1:2:1 columns.
-cols = 12
-rows = 6
+    const DAILY: &str = r#"
 gap = { outer = 20, inner = 16 }
 stack = { offset = 12, depth = 4 }
 navigation = { focus_cross_display = true, move_cross_display = false }
 
-[displays.wide]
-match = "DELL U4025QW"
+[layouts.wide-3x2]
+columns = [1, 1, 1]
+rows = [1, 1]
+aliases = { insert = 1, home = 2, pageup = 3, delete = 4, end = 5, pagedown = 6 }
+
+[layouts.wide-3x2-center]
+columns = [1, 2, 1]
+rows = [1, 1]
+aliases = { insert = 1, home = 2, pageup = 3, delete = 4, end = 5, pagedown = 6 }
+
+[layouts.wide-2x2]
+columns = [1, 1]
+rows = [1, 1]
+aliases = { insert = 1, pageup = 2, delete = 3, pagedown = 4 }
+
+[layouts.portrait-1x3]
+columns = [1]
+rows = [1, 1, 1]
+
+[layouts.portrait-1x2]
+columns = [1]
+rows = [1, 1]
+"#;
+
+    const DAILY_RULES: &str = r#"
+version = 1
+
+[[display_rules]]
+name = "wide"
+match = [{ field = "name", equals = "DELL U4025QW" }]
 layouts = ["wide-3x2", "wide-3x2-center", "wide-2x2"]
 
-[displays.portrait]
-match = "DELL S2725QS"
+[[display_rules]]
+name = "portrait"
+match = [{ field = "name", equals = "DELL S2725QS" }]
 layouts = ["portrait-1x3", "portrait-1x2"]
-
-[layouts]
-wide-3x2 = [
-  { x = 0, y = 0, w = 4, h = 3, alias = "insert" },
-  { x = 4, y = 0, w = 4, h = 3, alias = "home" },
-  { x = 8, y = 0, w = 4, h = 3, alias = "pageup" },
-  { x = 0, y = 3, w = 4, h = 3, alias = "delete" },
-  { x = 4, y = 3, w = 4, h = 3, alias = "end" },
-  { x = 8, y = 3, w = 4, h = 3, alias = "pagedown" },
-]
-wide-3x2-center = [
-  { x = 0, y = 0, w = 3, h = 3, alias = "insert" },
-  { x = 3, y = 0, w = 6, h = 3, alias = "home" },
-  { x = 9, y = 0, w = 3, h = 3, alias = "pageup" },
-  { x = 0, y = 3, w = 3, h = 3, alias = "delete" },
-  { x = 3, y = 3, w = 6, h = 3, alias = "end" },
-  { x = 9, y = 3, w = 3, h = 3, alias = "pagedown" },
-]
-wide-2x2 = [
-  { x = 0, y = 0, w = 6, h = 3, alias = "insert" },
-  { x = 6, y = 0, w = 6, h = 3, alias = "pageup" },
-  { x = 0, y = 3, w = 6, h = 3, alias = "delete" },
-  { x = 6, y = 3, w = 6, h = 3, alias = "pagedown" },
-]
-portrait-1x3 = [
-  { x = 0, y = 0, w = 12, h = 2 },
-  { x = 0, y = 2, w = 12, h = 2 },
-  { x = 0, y = 4, w = 12, h = 2 },
-]
-portrait-1x2 = [
-  { x = 0, y = 0, w = 12, h = 3 },
-  { x = 0, y = 3, w = 12, h = 3 },
-]
 "#;
 
     fn daily() -> State {
@@ -1415,6 +1452,7 @@ portrait-1x2 = [
             "DELL U4025QW",
             SPACE,
         )]));
+        follow_rules(&mut state, DAILY_RULES);
         state
     }
 
@@ -1465,16 +1503,17 @@ portrait-1x2 = [
     }
 
     #[test]
-    fn cycling_and_reloading_also_keep_every_assigned_window_in_a_panel() {
-        for reload in [false, true] {
+    fn cycling_and_changing_the_display_rule_also_keep_every_assigned_window_in_a_panel() {
+        for rule_change in [false, true] {
             let mut state = filled();
             open(&mut state, 7);
-            if reload {
-                let changed = DAILY.replace(
+            if rule_change {
+                let changed = DAILY_RULES.replace(
                     "layouts = [\"wide-3x2\", \"wide-3x2-center\", \"wide-2x2\"]",
                     "layouts = [\"wide-2x2\"]",
                 );
-                state.handle(Event::LayoutFileChanged(changed.parse().unwrap()));
+                assert_ne!(changed, DAILY_RULES);
+                follow_rules(&mut state, &changed);
             } else {
                 state.handle(Event::Request(Request::LayoutNext));
                 state.handle(Event::Request(Request::LayoutNext));
@@ -1567,15 +1606,8 @@ portrait-1x2 = [
         let mut state = filled();
         state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
         let shrunk = DAILY.replace(
-            r#"wide-3x2 = [
-  { x = 0, y = 0, w = 4, h = 3, alias = "insert" },
-  { x = 4, y = 0, w = 4, h = 3, alias = "home" },
-  { x = 8, y = 0, w = 4, h = 3, alias = "pageup" },
-  { x = 0, y = 3, w = 4, h = 3, alias = "delete" },
-  { x = 4, y = 3, w = 4, h = 3, alias = "end" },
-  { x = 8, y = 3, w = 4, h = 3, alias = "pagedown" },
-]"#,
-            r#"wide-3x2 = [{ x = 0, y = 0, w = 12, h = 6 }]"#,
+            "[layouts.wide-3x2]\ncolumns = [1, 1, 1]\nrows = [1, 1]\naliases = { insert = 1, home = 2, pageup = 3, delete = 4, end = 5, pagedown = 6 }",
+            "[layouts.wide-3x2]\ncolumns = [1]\nrows = [1]",
         );
         assert_ne!(shrunk, DAILY);
         state.handle(Event::LayoutFileChanged(shrunk.parse().unwrap()));
@@ -1590,6 +1622,7 @@ portrait-1x2 = [
             display(MAIN, "DELL U4025QW", SPACE),
             display(DisplayId(2), "DELL S2725QS", SpaceId(20)),
         ]));
+        follow_rules(&mut state, DAILY_RULES);
         open(&mut state, 7);
         state.handle(Event::WindowSpaceChanged {
             window: WindowId(7),
@@ -1729,7 +1762,7 @@ fn directional_focus_also_infers_unplaced_target_windows() {
 }
 
 mod navigation_crossing {
-    use super::across_displays::{SIDE_SPACE, two_displays};
+    use super::across_displays::{SIDE_SPACE, beside_an_unmanaged_display, two_displays};
     use super::*;
 
     fn side_window(state: &mut State, id: u64) {
@@ -1745,7 +1778,7 @@ mod navigation_crossing {
 
     #[test]
     fn directional_focus_crosses_by_default_even_before_the_other_display_was_focused() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         side_window(&mut state, 2);
         placed(&mut state, 1, "1");
         assert_eq!(
@@ -1758,7 +1791,7 @@ mod navigation_crossing {
 
     #[test]
     fn default_window_movement_stops_at_the_display_edge() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         placed(&mut state, 1, "1");
         assert!(
             state
@@ -1772,7 +1805,7 @@ mod navigation_crossing {
     fn each_flag_is_independent_and_takes_effect_on_reload() {
         for focus_cross in [false, true] {
             for move_cross in [false, true] {
-                let mut state = two_displays("Side");
+                let mut state = two_displays();
                 side_window(&mut state, 2);
                 placed(&mut state, 1, "1");
                 let mut file = state.file.clone();
@@ -1793,7 +1826,7 @@ mod navigation_crossing {
 
     #[test]
     fn local_targets_win_and_explicit_display_commands_ignore_the_flags() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         side_window(&mut state, 2);
         placed(&mut state, 1, "1");
         placed(&mut state, 3, "2");
@@ -1822,7 +1855,7 @@ mod navigation_crossing {
 
     #[test]
     fn empty_unmanaged_and_hidden_spaces_are_not_focus_destinations() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         side_window(&mut state, 2);
         focus(&mut state, 2);
         placed(&mut state, 1, "1");
@@ -1834,7 +1867,7 @@ mod navigation_crossing {
             state.handle(Event::Request(Request::Focus(Direction::Left))),
             [Effect::NothingToFocus]
         );
-        let mut state = two_displays("Elsewhere");
+        let mut state = beside_an_unmanaged_display();
         side_window(&mut state, 2);
         placed(&mut state, 1, "1");
         assert_eq!(
@@ -1845,7 +1878,7 @@ mod navigation_crossing {
 
     #[test]
     fn a_free_window_can_move_across_when_enabled() {
-        let mut state = two_displays("Side");
+        let mut state = two_displays();
         let mut file = state.file.clone();
         file.navigation.move_cross_display = true;
         state.handle(Event::LayoutFileChanged(file));
@@ -1889,10 +1922,10 @@ mod window_swapping {
     fn swaps_with_the_window_seen_in_that_direction_past_an_empty_panel() {
         let mut state = state();
         placed(&mut state, 1, "1");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         focus(&mut state, 1);
         swap(&mut state, "right");
-        assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(3));
         assert_eq!(state.windows[&WindowId(2)].panel, Some(0));
     }
 
@@ -1904,10 +1937,10 @@ mod window_swapping {
     fn swaps_with_the_front_window_of_a_named_panel() {
         let mut state = state();
         placed(&mut state, 1, "1");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         focus(&mut state, 1);
-        assert!(!swap_panel(&mut state, "3").is_empty());
-        assert_eq!(state.windows[&WindowId(1)].panel, Some(2));
+        assert!(!swap_panel(&mut state, "4").is_empty());
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(3));
         assert_eq!(state.windows[&WindowId(2)].panel, Some(0));
         assert_eq!(state.focused, Some(WindowId(1)));
     }
@@ -1962,7 +1995,7 @@ mod window_swapping {
     #[test]
     fn crossing_displays_uses_the_move_preference_and_swaps_both_spaces() {
         for allowed in [false, true] {
-            let mut state = two_displays("Side");
+            let mut state = two_displays();
             state.handle(Event::WindowOpened {
                 window: WindowId(2),
                 space: SIDE_SPACE,
@@ -2021,11 +2054,7 @@ mod placement_indicators {
             space: SpaceId(11),
         });
         assert!(!state.window_statuses()[0].shown);
-        state.handle(Event::DisplaysChanged(vec![display(
-            MAIN,
-            "Unmanaged",
-            SPACE,
-        )]));
+        connect(&mut state, vec![unmanaged(MAIN, SPACE)]);
         assert!(!state.window_statuses()[0].shown);
     }
 }
@@ -2154,30 +2183,30 @@ mod recovery_replacement {
         )];
         placed(&mut state, 1, "1");
         let snapshot = state.snapshot(&identities);
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         state.restore_snapshot(&snapshot, &identities);
-        assert_eq!(state.windows[&WindowId(2)].panel, Some(2));
+        assert_eq!(state.windows[&WindowId(2)].panel, Some(3));
         assert_eq!(state.windows[&WindowId(1)].panel, Some(0));
     }
 
     #[test]
     fn restoring_layouts_does_not_depend_on_the_focused_display() {
-        let config = CONFIG.replace(
-            "[layouts]",
-            "[displays.other]\nmatch='Other'\nlayouts=['two','one']\n\n[layouts]",
+        let rules = format!(
+            "{RULES}\n[[display_rules]]\nname = \"other\"\nmatch = [{{ field = \"name\", equals = \"Other\" }}]\nlayouts = [\"two\", \"one\"]\n"
         );
-        let mut original = state_with(&config);
-        original.handle(Event::DisplaysChanged(vec![
-            display(MAIN, "Main", SPACE),
-            display(DisplayId(2), "Other", SpaceId(20)),
-        ]));
+        let two_displays = || {
+            let mut state = state();
+            state.handle(Event::DisplaysChanged(vec![
+                display(MAIN, "Main", SPACE),
+                display(DisplayId(2), "Other", SpaceId(20)),
+            ]));
+            follow_rules(&mut state, &rules);
+            state
+        };
+        let mut original = two_displays();
         original.screens.get_mut(&MAIN).unwrap().layout = Some("one".into());
         let snapshot = original.snapshot(&[]);
-        let mut restarted = state_with(&config);
-        restarted.handle(Event::DisplaysChanged(vec![
-            display(MAIN, "Main", SPACE),
-            display(DisplayId(2), "Other", SpaceId(20)),
-        ]));
+        let mut restarted = two_displays();
         restarted.restore_snapshot(&snapshot, &[]);
         assert_eq!(restarted.screens[&MAIN].layout.as_deref(), Some("one"));
         assert_eq!(
@@ -2207,9 +2236,7 @@ fn recovery_adapts_original_frame_space_to_a_new_login() {
     let snapshot = original.snapshot(&identities);
     let mut restarted = State::new(CONFIG.parse().unwrap());
     let new_space = SpaceId(999);
-    restarted.handle(Event::DisplaysChanged(vec![display(
-        MAIN, "Main", new_space,
-    )]));
+    connect(&mut restarted, vec![display(MAIN, "Main", new_space)]);
     restarted.handle(Event::WindowOpened {
         window: WindowId(1),
         space: new_space,
@@ -2287,7 +2314,7 @@ mod attribute_rules {
     fn frozen_geometry_is_used_before_remapping_and_effects_are_batched() {
         let mut state = state();
         placed(&mut state, 1, "1");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         let mut observed = state.rule_observations(&identities());
         observed.windows[0]
             .attributes
@@ -2361,13 +2388,16 @@ fn restoring_a_snapshot_does_not_reassign_a_window_to_another_space() {
 #[test]
 fn toggling_placement_keeps_the_current_space_after_a_display_move() {
     let mut state = state();
-    state.handle(Event::DisplaysChanged(vec![
-        display(MAIN, "Main", SPACE),
-        DisplayInfo {
-            frame: rect(1200, 0, 1200, 900),
-            ..display(DisplayId(2), "Main", SpaceId(20))
-        },
-    ]));
+    connect(
+        &mut state,
+        vec![
+            display(MAIN, "Main", SPACE),
+            DisplayInfo {
+                frame: rect(1200, 0, 1200, 900),
+                ..display(DisplayId(2), "Main", SpaceId(20))
+            },
+        ],
+    );
     open(&mut state, 1);
     state.handle(Event::WindowFrameObserved {
         window: WindowId(1),
@@ -2443,11 +2473,7 @@ fn restoring_a_discovered_hidden_space_keeps_membership_and_the_shown_space() {
     )];
     let saved = original.snapshot(&identities);
     let mut restarted = State::new(CONFIG.parse().unwrap());
-    restarted.handle(Event::DisplaysChanged(vec![display(
-        MAIN,
-        "Main",
-        SpaceId(99),
-    )]));
+    connect(&mut restarted, vec![display(MAIN, "Main", SpaceId(99))]);
     restarted.handle(Event::SpaceDiscovered {
         display: MAIN,
         space: SPACE,
@@ -2478,11 +2504,14 @@ mod display_hints {
             bounds: frame,
             ..display(id, "Main", space)
         };
-        state.handle(Event::DisplaysChanged(vec![
-            display(MAIN, "Main", SPACE),
-            at(LEFT, SpaceId(20), rect(-1200, 0, 1200, 900)),
-            at(BELOW, SpaceId(30), rect(0, 900, 1200, 900)),
-        ]));
+        connect(
+            &mut state,
+            vec![
+                display(MAIN, "Main", SPACE),
+                at(LEFT, SpaceId(20), rect(-1200, 0, 1200, 900)),
+                at(BELOW, SpaceId(30), rect(0, 900, 1200, 900)),
+            ],
+        );
         state.handle(Event::HotkeyFileChanged(
             r#"
             [bindings]
@@ -2601,6 +2630,7 @@ mod panel_hints {
                     &hotkeys(&["alt-shift-l"]),
                 ),
                 (3, &hotkeys(&[]), &hotkeys(&[]), &hotkeys(&["alt-shift-3"])),
+                (4, &hotkeys(&[]), &hotkeys(&[]), &hotkeys(&[])),
             ]
         );
     }
@@ -2611,7 +2641,7 @@ mod panel_hints {
         focus(&mut state, 1);
         let hints = state.panel_hints(Point { x: 100, y: 100 });
         let focused: Vec<_> = hints.iter().map(|hint| hint.focused).collect();
-        assert_eq!(focused, [false, true, false]);
+        assert_eq!(focused, [false, true, false, false]);
         state.handle(Event::UnmanagedFocused);
         let hints = state.panel_hints(Point { x: 100, y: 100 });
         assert!(hints.iter().all(|hint| !hint.focused));
@@ -2699,7 +2729,7 @@ mod paused {
     fn events_move_no_window_while_paused() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         state.pause();
         assert_eq!(
             state.handle(Event::WindowClosed {
@@ -2725,7 +2755,7 @@ mod paused {
     fn resuming_lays_out_every_placed_window_again() {
         let mut state = state();
         placed(&mut state, 1, "2");
-        placed(&mut state, 2, "3");
+        placed(&mut state, 2, "4");
         state.pause();
         state.handle(Event::WindowClosed {
             window: WindowId(2),

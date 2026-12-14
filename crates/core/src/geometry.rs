@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{Gap, Grid, Layout, Panel, Stack};
+use crate::{EXTENT, Gap, Layout, Panel, Stack};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
@@ -34,55 +34,20 @@ impl Rect {
     }
 }
 
-/// A rectangle of grid cells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Cells {
-    x: u32,
-    y: u32,
-    w: u32,
-    h: u32,
-}
-
-impl Cells {
-    fn of(panel: &Panel) -> Self {
-        Cells {
-            x: panel.x,
-            y: panel.y,
-            w: panel.w,
-            h: panel.h,
-        }
-    }
-
-    fn union(self, other: Cells) -> Self {
-        let x = self.x.min(other.x);
-        let y = self.y.min(other.y);
-        Cells {
-            x,
-            y,
-            w: (self.x + self.w).max(other.x + other.w) - x,
-            h: (self.y + self.h).max(other.y + other.h) - y,
-        }
-    }
-}
-
 impl Layout {
-    /// The panels with maximal overlap in normalized screen coordinates.
-    /// Integer common coordinates avoid rounding ties differently when the
-    /// old and new layouts use different grids.
-    pub fn overlap_targets(&self, grid: Grid, old: &Panel, old_grid: Grid) -> Vec<usize> {
-        let overlap = |a: u32, len_a: u32, scale_a: u32, b: u32, len_b: u32, scale_b: u32| {
-            let start =
-                (u128::from(a) * u128::from(scale_a)).max(u128::from(b) * u128::from(scale_b));
-            let end = ((u128::from(a) + u128::from(len_a)) * u128::from(scale_a))
-                .min((u128::from(b) + u128::from(len_b)) * u128::from(scale_b));
-            end.saturating_sub(start)
+    /// The panels with maximal overlap with `old`, a panel of another
+    /// layout.
+    pub fn overlap_targets(&self, old: &Panel) -> Vec<usize> {
+        let overlap = |a: u32, len_a: u32, b: u32, len_b: u32| {
+            (u64::from(a) + u64::from(len_a))
+                .min(u64::from(b) + u64::from(len_b))
+                .saturating_sub(u64::from(a.max(b)))
         };
         let areas: Vec<_> = self
             .panels
             .iter()
             .map(|panel| {
-                overlap(old.x, old.w, grid.cols, panel.x, panel.w, old_grid.cols)
-                    * overlap(old.y, old.h, grid.rows, panel.y, panel.h, old_grid.rows)
+                overlap(old.x, old.w, panel.x, panel.w) * overlap(old.y, old.h, panel.y, panel.h)
             })
             .collect();
         let maximum = areas.iter().copied().max().unwrap_or(0);
@@ -95,13 +60,7 @@ impl Layout {
 
     /// Finds the base panel containing the window center, or the nearest
     /// rectangle when the center lies in a gap or outside the panels.
-    pub fn panel_at_center(
-        &self,
-        grid: Grid,
-        gap: Gap,
-        screen: Rect,
-        frame: Rect,
-    ) -> Option<usize> {
+    pub fn panel_at_center(&self, gap: Gap, screen: Rect, frame: Rect) -> Option<usize> {
         if frame.w <= 0 || frame.h <= 0 || screen.w <= 0 || screen.h <= 0 {
             return None;
         }
@@ -109,125 +68,54 @@ impl Layout {
         let cy = 2 * i64::from(frame.y) + i64::from(frame.h);
         let base_areas = self
             .columns
-            .as_ref()
-            .map(|columns| columns.areas(gap, screen, &(0..self.panels.len()).collect(), false));
-        self.panels
-            .iter()
-            .enumerate()
-            .min_by_key(|(index, panel)| {
-                let area = match &base_areas {
-                    Some(areas) => *areas.get(index).unwrap_or(&Rect {
-                        x: 0,
-                        y: 0,
-                        w: 0,
-                        h: 0,
-                    }),
-                    None => to_pixels(Cells::of(panel), grid, gap, screen),
-                };
-                let left = 2 * i64::from(area.x);
-                let top = 2 * i64::from(area.y);
-                let right = left + 2 * i64::from(area.w);
-                let bottom = top + 2 * i64::from(area.h);
-                let contains = left <= cx && cx < right && top <= cy && cy < bottom;
-                let dx = i128::from((left - cx).max(cx - right).max(0));
-                let dy = i128::from((top - cy).max(cy - bottom).max(0));
-                (!contains, dx * dx + dy * dy, *index)
-            })
-            .map(|(index, _)| index)
+            .areas(gap, screen, &(0..self.panels.len()).collect(), false);
+        (0..self.panels.len()).min_by_key(|index| {
+            let area = *base_areas.get(index).unwrap_or(&Rect {
+                x: 0,
+                y: 0,
+                w: 0,
+                h: 0,
+            });
+            let left = 2 * i64::from(area.x);
+            let top = 2 * i64::from(area.y);
+            let right = left + 2 * i64::from(area.w);
+            let bottom = top + 2 * i64::from(area.h);
+            let contains = left <= cx && cx < right && top <= cy && cy < bottom;
+            let dx = i128::from((left - cx).max(cx - right).max(0));
+            let dy = i128::from((top - cy).max(cy - bottom).max(0));
+            (!contains, dx * dx + dy * dy, *index)
+        })
     }
 
     /// The area on `screen` of each occupied panel, keyed by panel index:
-    /// its own cells grown by gravity over the empty panels it borrows.
+    /// its own area grown downward over the empty panels below it.
     pub fn areas(
         &self,
-        grid: Grid,
         gap: Gap,
         screen: Rect,
         occupied: &BTreeSet<usize>,
     ) -> BTreeMap<usize, Rect> {
-        if let Some(columns) = &self.columns {
-            return columns.areas(gap, screen, occupied, true);
-        }
-        self.grown_cells(grid, occupied)
-            .into_iter()
-            .map(|(index, cells)| (index, to_pixels(cells, grid, gap, screen)))
-            .collect()
+        self.columns.areas(gap, screen, occupied, true)
     }
 
-    /// The cells each occupied panel covers once grown by gravity.
-    fn grown_cells(&self, grid: Grid, occupied: &BTreeSet<usize>) -> BTreeMap<usize, Cells> {
+    /// The bounds each occupied panel covers once grown downward.
+    fn grown(&self, occupied: &BTreeSet<usize>) -> BTreeMap<usize, Bounds> {
         occupied
             .iter()
             .filter(|&&index| index < self.panels.len())
             .map(|&index| {
-                let mut cells = Cells::of(&self.panels[index]);
-                for step in self.borrow_steps(grid, index) {
-                    if step.iter().any(|i| occupied.contains(i)) {
-                        break;
-                    }
-                    for i in step {
-                        cells = cells.union(Cells::of(&self.panels[i]));
-                    }
+                let mut bounds = Bounds::from(&self.panels[index]);
+                for below in self
+                    .below(index)
+                    .into_iter()
+                    .take_while(|i| !occupied.contains(i))
+                {
+                    let panel = &self.panels[below];
+                    bounds.h = i64::from(panel.y) + i64::from(panel.h) - bounds.y;
                 }
-                (index, cells)
+                (index, bounds)
             })
             .collect()
-    }
-}
-
-fn to_pixels(cells: Cells, grid: Grid, gap: Gap, screen: Rect) -> Rect {
-    let across = Axis::new(screen.x, screen.w, grid.cols, gap);
-    let down = Axis::new(screen.y, screen.h, grid.rows, gap);
-    let (x, w) = across.span(cells.x, cells.w);
-    let (y, h) = down.span(cells.y, cells.h);
-    Rect { x, y, w, h }
-}
-
-/// One direction of the grid on the screen.
-struct Axis {
-    start: i32,
-    length: i32,
-    count: u32,
-    outer: f64,
-    inner: f64,
-}
-
-impl Axis {
-    /// Gaps may take at most half of the length, and are scaled down
-    /// together when they would take more, so a gap too large for a small
-    /// screen still leaves every cell a size instead of a zero or negative
-    /// one.
-    fn new(start: i32, length: i32, count: u32, gap: Gap) -> Self {
-        let (mut outer, mut inner) = (f64::from(gap.outer), f64::from(gap.inner));
-        let total = 2.0 * outer + f64::from(count.saturating_sub(1)) * inner;
-        let allowed = f64::from(length.max(0)) / 2.0;
-        if total > allowed {
-            let scale = allowed / total;
-            outer *= scale;
-            inner *= scale;
-        }
-        Axis {
-            start,
-            length,
-            count,
-            outer,
-            inner,
-        }
-    }
-
-    /// Where cell line `line` falls, counting the inner gap after each cell
-    /// as part of it. Lines are rounded one by one, so leftover pixels are
-    /// spread over the cells and adjacent panels share their edges.
-    fn line(&self, line: u32) -> i32 {
-        let pitch =
-            (f64::from(self.length) - 2.0 * self.outer + self.inner) / f64::from(self.count);
-        self.start + (self.outer + f64::from(line) * pitch).round() as i32
-    }
-
-    fn span(&self, first: u32, cells: u32) -> (i32, i32) {
-        let start = self.line(first);
-        let end = self.line(first + cells) - self.inner.round() as i32;
-        (start, end - start)
     }
 }
 
@@ -239,7 +127,7 @@ impl Layout {
             .panels
             .iter()
             .enumerate()
-            .map(|(i, panel)| (i, Cells::of(panel).into()))
+            .map(|(i, panel)| (i, panel.into()))
             .collect();
         nearest(&bounds, from, direction, false)
     }
@@ -249,17 +137,14 @@ impl Layout {
     /// `direction`, or else the nearest anywhere in that direction.
     pub fn focus_target(
         &self,
-        grid: Grid,
         occupied: &BTreeSet<usize>,
         from: usize,
         direction: Direction,
     ) -> Option<usize> {
-        let mut cells = self.grown_cells(grid, occupied);
-        cells
+        let mut bounds = self.grown(occupied);
+        bounds
             .entry(from)
-            .or_insert_with(|| Cells::of(&self.panels[from]));
-        let bounds: BTreeMap<usize, Bounds> =
-            cells.into_iter().map(|(i, c)| (i, c.into())).collect();
+            .or_insert_with(|| (&self.panels[from]).into());
         nearest(&bounds, from, direction, true)
     }
 }
@@ -273,13 +158,13 @@ pub(crate) struct Bounds {
     pub(crate) h: i64,
 }
 
-impl From<Cells> for Bounds {
-    fn from(cells: Cells) -> Self {
+impl From<&Panel> for Bounds {
+    fn from(panel: &Panel) -> Self {
         Bounds {
-            x: cells.x.into(),
-            y: cells.y.into(),
-            w: cells.w.into(),
-            h: cells.h.into(),
+            x: panel.x.into(),
+            y: panel.y.into(),
+            w: panel.w.into(),
+            h: panel.h.into(),
         }
     }
 }
@@ -404,7 +289,7 @@ impl Layout {
     /// moving in `direction`: among the panels on the edge it crosses, the
     /// one nearest across the direction to `from`, its panel on the display
     /// it left.
-    pub fn entry_panel(&self, from: &Panel, direction: Direction, grid: Grid) -> Option<usize> {
+    pub fn entry_panel(&self, from: &Panel, direction: Direction) -> Option<usize> {
         let across = |panel: &Panel| match direction {
             Direction::Left | Direction::Right => (2 * panel.y + panel.h, panel.y),
             Direction::Up | Direction::Down => (2 * panel.x + panel.w, panel.x),
@@ -414,9 +299,9 @@ impl Layout {
             .iter()
             .enumerate()
             .filter(|(_, panel)| match direction {
-                Direction::Left => panel.x + panel.w == grid.cols,
+                Direction::Left => panel.x + panel.w == EXTENT,
                 Direction::Right => panel.x == 0,
-                Direction::Up => panel.y + panel.h == grid.rows,
+                Direction::Up => panel.y + panel.h == EXTENT,
                 Direction::Down => panel.y == 0,
             })
             .min_by_key(|(i, panel)| {

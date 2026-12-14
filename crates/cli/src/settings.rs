@@ -62,7 +62,7 @@ pub fn load(
     })
 }
 
-pub fn validate(loaded: &Loaded) -> Result<Vec<String>, String> {
+pub fn validate(loaded: &Loaded) -> Result<(), String> {
     let config = &loaded.daemon;
     let path = config
         .layouts
@@ -78,7 +78,6 @@ pub fn validate(loaded: &Loaded) -> Result<Vec<String>, String> {
     let file: LayoutFile = text
         .parse()
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    let warnings = file.warnings.iter().map(ToString::to_string).collect();
     if let Some(path) = &config.hotkeys {
         match fs::read_to_string(path) {
             Ok(text) => {
@@ -119,7 +118,7 @@ pub fn validate(loaded: &Loaded) -> Result<Vec<String>, String> {
             Err(error) => return Err(format!("{}: {error}", path.display())),
         }
     }
-    Ok(warnings)
+    Ok(())
 }
 
 /// What a saved configuration changes in a running daemon.

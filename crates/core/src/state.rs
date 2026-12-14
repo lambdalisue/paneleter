@@ -369,7 +369,7 @@ impl State {
                 let previous = std::mem::take(&mut self.screens);
                 for info in displays {
                     let kept = previous.get(&info.id).and_then(|s| s.layout.clone());
-                    let layout = self.layout_for(info.id, &info.name, info.bounds, kept);
+                    let layout = self.layout_for(info.id, info.bounds, kept);
                     self.screens.insert(
                         info.id,
                         Screen {
@@ -528,13 +528,13 @@ impl State {
             Event::LayoutFileChanged(file) => {
                 let previous_file = std::mem::replace(&mut self.file, file);
                 let previous_screens = self.screens.clone();
-                let screens: Vec<(DisplayId, String, Rect, Option<String>)> = self
+                let screens: Vec<(DisplayId, Rect, Option<String>)> = self
                     .screens
                     .iter()
-                    .map(|(id, s)| (*id, s.name.clone(), s.bounds, s.layout.clone()))
+                    .map(|(id, s)| (*id, s.bounds, s.layout.clone()))
                     .collect();
-                for (id, name, bounds, kept) in screens {
-                    let layout = self.layout_for(id, &name, bounds, kept);
+                for (id, bounds, kept) in screens {
+                    let layout = self.layout_for(id, bounds, kept);
                     if let Some(screen) = self.screens.get_mut(&id) {
                         screen.layout = layout;
                     }
@@ -611,11 +611,11 @@ impl State {
                 if let Some((_, space)) = self.focused_window()
                     && let Some((screen, _)) = self.layout_of_space(space)
                     && let Some(index) = self
-                        .family_for(self.spaces[&space], &screen.name, screen.bounds)
+                        .family_for(self.spaces[&space], screen.bounds)
                         .iter()
                         .position(|name| Some(name) == screen.layout.as_ref())
                 {
-                    let family = self.family_for(self.spaces[&space], &screen.name, screen.bounds);
+                    let family = self.family_for(self.spaces[&space], screen.bounds);
                     let next = family[(index + 1) % family.len()].clone();
                     return self.handle(Event::Request(Request::LayoutUse(next)));
                 }
@@ -632,11 +632,8 @@ impl State {
                             let display = self.display_toward(space, direction)?;
                             let target_space = self.screens.get(&display)?.space;
                             let (_, target_layout) = self.layout_of_space(target_space)?;
-                            let target = target_layout.entry_panel(
-                                &layout.panels[panel],
-                                direction,
-                                self.file.grid,
-                            )?;
+                            let target =
+                                target_layout.entry_panel(&layout.panels[panel], direction)?;
                             Some((target_space, target))
                         });
                     if let Some((target_space, target)) = destination {
@@ -670,7 +667,7 @@ impl State {
                     let stacks = self.focus_stacks(space, layout);
                     let occupied = stacks.keys().copied().collect();
                     focus = layout
-                        .focus_target(self.file.grid, &occupied, panel, direction)
+                        .focus_target(&occupied, panel, direction)
                         .and_then(|target| stacks[&target].last().map(|(_, w)| *w));
                     if focus.is_none() && self.file.navigation.focus_cross_display {
                         return self.handle(Event::Request(Request::FocusDisplay(direction)));
@@ -682,8 +679,7 @@ impl State {
                     && let Some(target) = self.display_toward(space, direction)
                     && let Some(screen) = self.screens.get(&target)
                     && let Some((_, target_layout)) = self.layout_of_space(screen.space)
-                    && let Some(entry) =
-                        target_layout.entry_panel(&layout.panels[panel], direction, self.file.grid)
+                    && let Some(entry) = target_layout.entry_panel(&layout.panels[panel], direction)
                 {
                     let target_space = screen.space;
                     self.put(window, target_space, entry);
@@ -700,9 +696,7 @@ impl State {
                 if let Some((_, space)) = self.focused_window()
                     && let Some(&display) = self.spaces.get(&space)
                     && let Some(screen) = self.screens.get(&display)
-                    && self
-                        .family_for(display, &screen.name, screen.bounds)
-                        .contains(&name)
+                    && self.family_for(display, screen.bounds).contains(&name)
                 {
                     let previous_file = self.file.clone();
                     let previous_screens = self.screens.clone();
@@ -745,7 +739,7 @@ impl State {
             .filter_map(|(&display, screen)| {
                 let layout = self.file.layouts.get(screen.layout.as_ref()?)?;
                 let all = (0..layout.panels.len()).collect();
-                let areas = layout.areas(self.file.grid, self.file.gap, screen.frame, &all);
+                let areas = layout.areas(self.file.gap, screen.frame, &all);
                 Some(areas.into_iter().map(move |(index, frame)| PanelArea {
                     display,
                     space: screen.space,
@@ -814,9 +808,7 @@ impl State {
                 Request::Place(reference) => (layout.panel(reference), Lead::Move),
                 Request::SwapPanel(reference) => (layout.panel(reference), Lead::Swap),
                 Request::Focus(direction) => (
-                    from.and_then(|from| {
-                        layout.focus_target(self.file.grid, &occupied, from, *direction)
-                    }),
+                    from.and_then(|from| layout.focus_target(&occupied, from, *direction)),
                     Lead::Focus,
                 ),
                 Request::Move(direction) => (
@@ -853,7 +845,7 @@ impl State {
                 display,
                 name: screen.name.clone(),
                 layout: screen.layout.clone(),
-                family: self.family_for(display, &screen.name, screen.bounds),
+                family: self.family_for(display, screen.bounds),
             })
             .collect()
     }
@@ -901,24 +893,13 @@ impl State {
             .find(|area| area.frame.contains(point))
     }
 
-    /// The layout to put in effect on the display called `name`: the one
-    /// `kept` names while it is still listed for it, the first listed
-    /// otherwise.
-    fn family_for(&self, id: DisplayId, name: &str, bounds: Rect) -> Vec<String> {
+    /// The layouts display `id` switches among: those a display rule gives
+    /// it, or else the built-in family for the shape of its `bounds`.
+    fn family_for(&self, id: DisplayId, bounds: Rect) -> Vec<String> {
         if let Some(family) = self.families.get(&id) {
             return family.clone();
         }
-        if let Some(display) = self.file.display(name) {
-            return display.layouts.clone();
-        }
-        if !self
-            .file
-            .layouts
-            .values()
-            .any(|layout| layout.columns.is_some())
-            || bounds.w <= 0
-            || bounds.h <= 0
-        {
+        if bounds.w <= 0 || bounds.h <= 0 {
             return Vec::new();
         }
         let names = if bounds.w < bounds.h {
@@ -931,14 +912,11 @@ impl State {
         names.into_iter().map(String::from).collect()
     }
 
-    fn layout_for(
-        &self,
-        id: DisplayId,
-        name: &str,
-        bounds: Rect,
-        kept: Option<String>,
-    ) -> Option<String> {
-        let family = self.family_for(id, name, bounds);
+    /// The layout to put in effect on display `id`: the one `kept` names
+    /// while it is still in the display's family, the first of the family
+    /// otherwise.
+    fn layout_for(&self, id: DisplayId, bounds: Rect, kept: Option<String>) -> Option<String> {
+        let family = self.family_for(id, bounds);
         match kept {
             Some(kept) if family.contains(&kept) => Some(kept),
             _ => family.first().cloned(),
@@ -957,7 +935,7 @@ impl State {
         let selections: Vec<_> = self
             .screens
             .iter()
-            .map(|(&id, s)| (id, self.layout_for(id, &s.name, s.bounds, s.layout.clone())))
+            .map(|(&id, s)| (id, self.layout_for(id, s.bounds, s.layout.clone())))
             .collect();
         for (id, layout) in selections {
             self.screens.get_mut(&id).expect("known display").layout = layout;
@@ -1004,16 +982,12 @@ impl State {
                 .layout
                 .as_ref()
                 .and_then(|name| old_file.layouts.get(name));
-            if old_layout == Some(layout)
-                && old_file.grid == self.file.grid
-                && old_file.gap == self.file.gap
-            {
+            if old_layout == Some(layout) && old_file.gap == self.file.gap {
                 continue;
             }
             let old_areas = old_layout
                 .map(|old| {
                     old.areas(
-                        old_file.grid,
                         old_file.gap,
                         old_screen.frame,
                         &(0..old.panels.len()).collect(),
@@ -1056,7 +1030,7 @@ impl State {
                     .map(|(panel, windows)| {
                         let mut targets = old_layout
                             .and_then(|old| old.panels.get(panel))
-                            .map(|old| layout.overlap_targets(self.file.grid, old, old_file.grid))
+                            .map(|old| layout.overlap_targets(old))
                             .unwrap_or_default();
                         if targets.is_empty() {
                             let frame = old_areas
@@ -1066,12 +1040,7 @@ impl State {
                             targets.push(
                                 frame
                                     .and_then(|frame| {
-                                        layout.panel_at_center(
-                                            self.file.grid,
-                                            self.file.gap,
-                                            screen.frame,
-                                            frame,
-                                        )
+                                        layout.panel_at_center(self.file.gap, screen.frame, frame)
                                     })
                                     .unwrap_or(0),
                             );
@@ -1116,7 +1085,7 @@ impl State {
     fn panel_at_window_center(&self, window: WindowId, space: SpaceId) -> Option<usize> {
         let frame = self.windows.get(&window)?.frame?;
         let (screen, layout) = self.layout_of_space(space)?;
-        layout.panel_at_center(self.file.grid, self.file.gap, screen.frame, frame)
+        layout.panel_at_center(self.file.gap, screen.frame, frame)
     }
 
     /// Puts `window` into the target panel and the front window there, if
@@ -1149,7 +1118,7 @@ impl State {
     ) -> Option<usize> {
         let occupied = self.focus_stacks(space, layout).into_keys().collect();
         layout
-            .focus_target(self.file.grid, &occupied, panel, direction)
+            .focus_target(&occupied, panel, direction)
             .or_else(|| layout.move_target(panel, direction))
     }
 
@@ -1260,8 +1229,7 @@ impl State {
                 if window.space == space
                     && window.panel.is_none()
                     && let Some(frame) = window.frame
-                    && let Some(panel) =
-                        layout.panel_at_center(self.file.grid, self.file.gap, screen.frame, frame)
+                    && let Some(panel) = layout.panel_at_center(self.file.gap, screen.frame, frame)
                 {
                     stacks.entry(panel).or_default().push((window.raised, id));
                 }
@@ -1294,7 +1262,7 @@ impl State {
         };
         let stacks = self.stacks(space, layout);
         let occupied: BTreeSet<usize> = stacks.keys().copied().collect();
-        let areas = layout.areas(self.file.grid, self.file.gap, screen.frame, &occupied);
+        let areas = layout.areas(self.file.gap, screen.frame, &occupied);
         let mut changed = Vec::new();
         for (panel, stack) in stacks {
             let Some(&area) = areas.get(&panel) else {
