@@ -1,6 +1,6 @@
 # Use user-owned launch agents for CLI-managed startup
 
-Status: Accepted
+Status: Superseded by [Start at login as an app login item](20261215-start-at-login-as-an-app-login-item.md)
 
 ## Decision
 

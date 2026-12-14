@@ -5,6 +5,7 @@ use std::str::FromStr;
 pub enum Operation {
     Ping,
     Quit,
+    OpenSettings,
     Window(Request),
     ApplyRules,
     SaveSnapshot(String),
@@ -18,6 +19,7 @@ impl FromStr for Operation {
         match text.split_whitespace().collect::<Vec<_>>().as_slice() {
             ["ping"] => Ok(Self::Ping),
             ["quit"] => Ok(Self::Quit),
+            ["settings"] => Ok(Self::OpenSettings),
             ["rules", "apply"] => Ok(Self::ApplyRules),
             ["snapshot", "save", name] => {
                 snapshot_name(name)?;
@@ -73,5 +75,6 @@ mod lifecycle_tests {
     fn health_and_graceful_shutdown_are_explicit_daemon_operations() {
         assert_eq!("ping".parse::<Operation>(), Ok(Operation::Ping));
         assert_eq!("quit".parse::<Operation>(), Ok(Operation::Quit));
+        assert_eq!("settings".parse::<Operation>(), Ok(Operation::OpenSettings));
     }
 }

@@ -27,6 +27,7 @@ impl Recovery {
     pub fn carry_out(&mut self, operation: Operation) -> Result<(), String> {
         match operation {
             Operation::Ping => {}
+            Operation::OpenSettings => paneleter_settings::show(),
             Operation::Quit => {
                 self.autosave()?;
                 let mtm =

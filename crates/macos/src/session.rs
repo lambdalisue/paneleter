@@ -45,6 +45,7 @@ pub struct Session {
     hotkeys: Option<Hotkeys>,
     /// The hotkey file last used, to bind again when the keys move.
     hotkey_file: Option<HotkeyFile>,
+    hotkeys_suspended: bool,
     mtm: MainThreadMarker,
     indicators: Option<Indicators>,
     indicator_timer: Option<Retained<NSTimer>>,
@@ -107,6 +108,7 @@ impl Session {
                 display_watch: None,
                 hotkeys: None,
                 hotkey_file: None,
+                hotkeys_suspended: false,
                 mtm,
                 indicators: indicators.then(|| Indicators::new(mtm, borders.clone())),
                 indicator_timer: None,
@@ -194,8 +196,9 @@ impl Session {
             }
         });
         // SAFETY: the timer and its callback stay on the main thread.
-        self.indicator_timer =
-            Some(unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block) });
+        self.indicator_timer = Some(unsafe {
+            NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block)
+        });
     }
 
     /// Binds the hotkeys of `file` in place of those bound before, and
@@ -227,7 +230,7 @@ impl Session {
         let Some(file) = &self.hotkey_file else {
             return Vec::new();
         };
-        let paused = self.state.is_paused();
+        let paused = self.state.is_paused() || self.hotkeys_suspended;
         let hotkeys = file.bindings.keys().filter(|_| !paused).cloned();
         match &mut self.hotkeys {
             Some(bound) => bound.bind(hotkeys),
@@ -314,7 +317,22 @@ impl Session {
         }
     }
 
-    fn rule_observations(&self) -> paneleter_core::RuleObservations {
+    /// The connected displays with the layout each one uses.
+    pub fn display_layouts(&self) -> Vec<paneleter_core::DisplayLayouts> {
+        self.state.display_layouts()
+    }
+
+    /// Unbinds the hotkeys while `suspended`, as while the settings window
+    /// records a new one, and binds them again afterwards.
+    pub fn suspend_hotkeys(&mut self, suspended: bool) {
+        self.hotkeys_suspended = suspended;
+        for (hotkey, error) in self.bind_hotkeys() {
+            tracing::warn!(%hotkey, %error, "a hotkey is left unbound");
+        }
+    }
+
+    /// What rules see of the connected displays and the open windows.
+    pub fn rule_observations(&self) -> paneleter_core::RuleObservations {
         use paneleter_core::{AttributeValue, ObservedWindow, RuleObservations};
         let windows = self
             .windows

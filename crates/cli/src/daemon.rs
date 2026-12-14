@@ -1,9 +1,11 @@
 use std::cell::RefCell;
+use std::fs::File;
 use std::io::ErrorKind;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Mutex;
 
 use objc2::MainThreadMarker;
 use paneleter_core::{Hotkey, HotkeyFile, LayoutFile, RulesFile};
@@ -11,198 +13,295 @@ use paneleter_macos::{
     FileWatch, HotkeyError, KeyboardLayoutWatch, Readable, Session, StatusItem, is_trusted,
 };
 
+use paneleter_settings::Paths;
+
+use crate::host::DaemonHost;
 use crate::reload::{Outcome, Reload};
+use crate::settings::Loaded;
 use crate::{args::DaemonArgs, control::Operation, recovery::Recovery, snapshots::SnapshotStore};
 use crate::{paths, protocol};
 
-/// Runs the daemon on the main thread until the process is stopped.
-pub fn run(arguments: DaemonArgs) -> Result<(), String> {
+/// Runs the daemon on the main thread until the process is stopped, logging
+/// to `log`, or to standard error without one.
+pub fn run(arguments: DaemonArgs, log: Option<File>) -> Result<(), String> {
     let loaded = crate::settings::load(&arguments, |key| std::env::var_os(key))?;
     crate::settings::validate(&loaded)?;
-    let layouts_explicit = loaded.layouts_explicit;
-    let rules_explicit = loaded.rules_explicit;
-    let config_path = loaded.config_path;
-    let options = loaded.daemon;
-    let running = Rc::new(RefCell::new(options.clone()));
-    tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
-    let env = |key: &str| std::env::var_os(key);
-    let layouts = options
-        .layouts
-        .clone()
-        .ok_or("no layout file: set HOME or pass --layouts")?;
-    let mut layout_reload = Reload::default();
-    let file = match layout_reload.take::<LayoutFile>(match std::fs::read_to_string(&layouts) {
-        Err(error) if error.kind() == ErrorKind::NotFound && !layouts_explicit => Ok(String::new()),
-        read => read,
-    }) {
-        Outcome::Changed(file) => file,
-        Outcome::Failed(problem) => return Err(format!("{}: {problem}", layouts.display())),
-        Outcome::Same => unreachable!("a first read either changes or fails"),
-    };
-    warn_about(&layouts, &file);
-    let snapshot_dir = options
-        .snapshot_dir
-        .clone()
-        .ok_or("no snapshot directory: set HOME or pass --snapshot-dir")?;
-    let store = SnapshotStore::new(snapshot_dir);
-    // Read before adopting windows or starting autosave. A corrupt source must
-    // never be replaced by a fresh empty session on a failed startup.
-    let startup = if options.restore == "none" {
-        None
-    } else {
-        let snapshot = store.load(&options.restore)?;
-        if snapshot.is_none() && options.restore != "latest" {
-            return Err(format!("snapshot `{}` does not exist", options.restore));
-        }
-        snapshot
-    };
-    let mtm = MainThreadMarker::new().ok_or("the daemon must run on the main thread")?;
-    if !is_trusted(!arguments.background) {
-        return Err(
-            "grant the Accessibility permission to the app running paneleter, then start it again"
-                .into(),
-        );
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    match log {
+        Some(file) => tracing_subscriber::fmt()
+            .with_writer(Mutex::new(file))
+            .with_ansi(false)
+            .with_env_filter(filter)
+            .init(),
+        None => tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .with_env_filter(filter)
+            .init(),
     }
-    let socket = paths::socket(env);
-    let listener = listen(&socket)?;
-    listener
-        .set_nonblocking(true)
-        .map_err(|error| format!("cannot listen on {}: {error}", socket.display()))?;
-    let session = Session::start(
-        file,
-        mtm,
-        options.indicators,
-        options.borders.clone(),
-        options.overlay.clone(),
-        &options.activation_key,
-    );
-    let mut rule_reload = Reload::default();
-    if let Some(path) = &options.rules {
-        let read = match std::fs::read_to_string(path) {
-            Err(error) if error.kind() == ErrorKind::NotFound && !rules_explicit => {
+    let paths = Paths {
+        config: loaded.config_path.clone().unwrap_or_default(),
+        layouts: loaded.daemon.layouts.clone().unwrap_or_default(),
+        hotkeys: loaded.daemon.hotkeys.clone().unwrap_or_default(),
+        rules: loaded.daemon.rules.clone().unwrap_or_default(),
+        snapshots: loaded.daemon.snapshot_dir.clone().unwrap_or_default(),
+    };
+    Err(paneleter_settings::run(move || {
+        let mtm = MainThreadMarker::new().ok_or("the daemon must run on the main thread")?;
+        let socket = paths::socket(|key| std::env::var_os(key));
+        let listener = listen(&socket)?;
+        listener
+            .set_nonblocking(true)
+            .map_err(|error| format!("cannot listen on {}: {error}", socket.display()))?;
+        let started: Rc<RefCell<Option<Started>>> = Rc::default();
+        let status_item = Rc::new(StatusItem::new(
+            mtm,
+            paneleter_settings::show,
+            {
+                let started = Rc::clone(&started);
+                move || {
+                    let started = started.borrow();
+                    let Some(started) = started.as_ref() else {
+                        return false;
+                    };
+                    let mut session = started.session.borrow_mut();
+                    if session.is_paused() {
+                        session.resume();
+                    } else {
+                        session.pause();
+                    }
+                    session.is_paused()
+                }
+            },
+            {
+                let started = Rc::clone(&started);
+                move || {
+                    if let Err(problem) = carry_out(&started, Operation::Quit) {
+                        tracing::warn!(%problem, "could not quit");
+                    }
+                }
+            },
+        ));
+        let commands = Readable::new(listener.as_raw_fd(), {
+            let started = Rc::clone(&started);
+            move || {
+                while let Ok((stream, _)) = listener.accept() {
+                    if let Err(error) = stream.set_nonblocking(false) {
+                        tracing::warn!(%error, "dropped a client");
+                        continue;
+                    }
+                    protocol::serve(stream, |operation| carry_out(&started, operation));
+                }
+            }
+        })
+        .ok_or("cannot watch the socket")?;
+        let permission_wait = if is_trusted(!arguments.background) {
+            *started.borrow_mut() = Some(Started::new(mtm, arguments, loaded)?);
+            None
+        } else {
+            tracing::warn!("waiting for the Accessibility permission");
+            status_item.show_note(Some("Waiting for Accessibility permission…"));
+            let mut pending = Some((arguments, loaded));
+            let started = Rc::clone(&started);
+            let status_item = Rc::clone(&status_item);
+            Some(paneleter_macos::Timer::new(mtm, 2., move || {
+                if pending.is_none() || !is_trusted(false) {
+                    return;
+                }
+                let (arguments, loaded) = pending.take().expect("checked above");
+                status_item.show_note(None);
+                match Started::new(mtm, arguments, loaded) {
+                    Ok(running) => *started.borrow_mut() = Some(running),
+                    Err(problem) => {
+                        tracing::error!(%problem, "could not start");
+                        paneleter_macos::stop(mtm);
+                    }
+                }
+            }))
+        };
+        tracing::info!(socket = %socket.display(), "running");
+        Ok(Rc::new(DaemonHost {
+            started,
+            paths,
+            _kept: Box::new((status_item, commands, permission_wait)),
+        }) as Rc<dyn paneleter_settings::Host>)
+    }))
+}
+
+/// Carries out a control request; before window management has started,
+/// only those that need no windows.
+pub(crate) fn carry_out(
+    started: &RefCell<Option<Started>>,
+    operation: Operation,
+) -> Result<(), String> {
+    let recovery = started
+        .borrow()
+        .as_ref()
+        .map(|started| Rc::clone(&started.recovery));
+    match (recovery, operation) {
+        (Some(recovery), operation) => recovery.borrow_mut().carry_out(operation),
+        (None, Operation::Ping) => Ok(()),
+        (None, Operation::OpenSettings) => {
+            paneleter_settings::show();
+            Ok(())
+        }
+        (None, Operation::Quit) => {
+            let mtm = MainThreadMarker::new().ok_or("shutdown must run on the main thread")?;
+            paneleter_macos::stop(mtm);
+            Ok(())
+        }
+        (None, _) => Err("waiting for the Accessibility permission".into()),
+    }
+}
+
+/// Window management once it has started, kept for as long as it runs.
+pub(crate) struct Started {
+    pub(crate) session: Rc<RefCell<Session>>,
+    recovery: Rc<RefCell<Recovery>>,
+    _watches: Vec<Option<FileWatch>>,
+    _keyboard: Option<KeyboardLayoutWatch>,
+}
+
+impl Started {
+    fn new(mtm: MainThreadMarker, arguments: DaemonArgs, loaded: Loaded) -> Result<Self, String> {
+        let layouts_explicit = loaded.layouts_explicit;
+        let rules_explicit = loaded.rules_explicit;
+        let config_path = loaded.config_path;
+        let options = loaded.daemon;
+        let running = Rc::new(RefCell::new(options.clone()));
+        let layouts = options
+            .layouts
+            .clone()
+            .ok_or("no layout file: set HOME or pass --layouts")?;
+        let mut layout_reload = Reload::default();
+        let file = match layout_reload.take::<LayoutFile>(match std::fs::read_to_string(&layouts) {
+            Err(error) if error.kind() == ErrorKind::NotFound && !layouts_explicit => {
                 Ok(String::new())
             }
             read => read,
+        }) {
+            Outcome::Changed(file) => file,
+            Outcome::Failed(problem) => return Err(format!("{}: {problem}", layouts.display())),
+            Outcome::Same => unreachable!("a first read either changes or fails"),
         };
-        match rule_reload.take::<RulesFile>(read) {
-            Outcome::Changed(rules) => session.borrow_mut().use_display_rules(&rules)?,
-            Outcome::Failed(problem) => return Err(format!("{}: {problem}", path.display())),
-            Outcome::Same => unreachable!("initial read"),
+        warn_about(&layouts, &file);
+        let snapshot_dir = options
+            .snapshot_dir
+            .clone()
+            .ok_or("no snapshot directory: set HOME or pass --snapshot-dir")?;
+        let store = SnapshotStore::new(snapshot_dir);
+        // Read before adopting windows or starting autosave. A corrupt source must
+        // never be replaced by a fresh empty session on a failed startup.
+        let startup = if options.restore == "none" {
+            None
+        } else {
+            let snapshot = store.load(&options.restore)?;
+            if snapshot.is_none() && options.restore != "latest" {
+                return Err(format!("snapshot `{}` does not exist", options.restore));
+            }
+            snapshot
+        };
+        let session = Session::start(
+            file,
+            mtm,
+            options.indicators,
+            options.borders.clone(),
+            options.overlay.clone(),
+            &options.activation_key,
+        );
+        let mut rule_reload = Reload::default();
+        if let Some(path) = &options.rules {
+            let read = match std::fs::read_to_string(path) {
+                Err(error) if error.kind() == ErrorKind::NotFound && !rules_explicit => {
+                    Ok(String::new())
+                }
+                read => read,
+            };
+            match rule_reload.take::<RulesFile>(read) {
+                Outcome::Changed(rules) => session.borrow_mut().use_display_rules(&rules)?,
+                Outcome::Failed(problem) => return Err(format!("{}: {problem}", path.display())),
+                Outcome::Same => unreachable!("initial read"),
+            }
         }
-    }
-    let _rule_watch = options.rules.as_ref().map(|path| {
-        watched(path, {
-            let session = Rc::clone(&session);
-            let path = path.clone();
-            move || match rule_reload.take::<RulesFile>(std::fs::read_to_string(&path)) {
-                Outcome::Changed(rules) => {
-                    if let Err(problem) = session.borrow_mut().use_display_rules(&rules) {
-                        tracing::warn!(%problem,"kept display policies");
+        let rule_watch = options.rules.as_ref().and_then(|path| {
+            watched(path, {
+                let session = Rc::clone(&session);
+                let path = path.clone();
+                move || match rule_reload.take::<RulesFile>(std::fs::read_to_string(&path)) {
+                    Outcome::Changed(rules) => {
+                        if let Err(problem) = session.borrow_mut().use_display_rules(&rules) {
+                            tracing::warn!(%problem, "kept display policies");
+                        }
                     }
+                    Outcome::Failed(problem) => tracing::warn!(%problem, "kept display policies"),
+                    Outcome::Same => {}
                 }
-                Outcome::Failed(problem) => tracing::warn!(%problem,"kept display policies"),
-                Outcome::Same => {}
-            }
-        })
-    });
-    let recovery = Rc::new(RefCell::new(Recovery::new(
-        Rc::clone(&session),
-        store,
-        options.rules,
-    )));
-    if let Some(snapshot) = startup {
-        recovery.borrow_mut().restore(&options.restore, &snapshot);
-    }
-    if options.apply_rules {
-        recovery.borrow_mut().carry_out(Operation::ApplyRules)?;
-    }
-    if options.autosave_seconds != 0 {
-        recovery.borrow_mut().autosave()?;
-    }
-    let autosave = Rc::new(RefCell::new(autosaving(
-        mtm,
-        &recovery,
-        options.autosave_seconds,
-    )));
-    let _layout_watch = watched(&layouts, {
-        let session = Rc::clone(&session);
-        let path = layouts.clone();
-        move || reload_layouts(&session, &path, &mut layout_reload)
-    });
-    let hotkey_watches = options.hotkeys.clone().map(|path| {
-        let mut reload = Reload::default();
-        let file = watched(&path, {
-            let session = Rc::clone(&session);
-            let running = Rc::clone(&running);
-            let path = path.clone();
-            move || {
-                let activation = running.borrow().activation_key.clone();
-                reload_hotkeys(&session, &path, &mut reload, &activation);
-            }
+            })
         });
-        let keyboard = KeyboardLayoutWatch::new(mtm, {
-            let session = Rc::clone(&session);
-            move || {
-                if let Ok(mut session) = session.try_borrow_mut() {
-                    warn_unbound(&path, session.rebind_hotkeys());
-                }
-            }
-        });
-        (file, keyboard)
-    });
-    let _config_watch = config_path.map(|path| {
-        watched(&path, {
-            let session = Rc::clone(&session);
-            let recovery = Rc::clone(&recovery);
-            let path = path.clone();
-            move || apply_settings(&arguments, &path, &session, &recovery, &running, &autosave)
-        })
-    });
-    let _status_item = StatusItem::new(
-        mtm,
-        {
-            let session = Rc::clone(&session);
-            move || {
-                let mut session = session.borrow_mut();
-                if session.is_paused() {
-                    session.resume();
-                } else {
-                    session.pause();
-                }
-                session.is_paused()
-            }
-        },
-        {
-            let recovery = Rc::clone(&recovery);
-            move || {
-                if let Err(problem) = recovery.borrow_mut().carry_out(Operation::Quit) {
-                    tracing::warn!(%problem, "could not quit");
-                }
-            }
-        },
-    );
-    let _commands = Readable::new(listener.as_raw_fd(), move || {
-        while let Ok((stream, _)) = listener.accept() {
-            if let Err(error) = stream.set_nonblocking(false) {
-                tracing::warn!(%error, "dropped a client");
-                continue;
-            }
-            protocol::serve(stream, |operation| {
-                recovery.borrow_mut().carry_out(operation)
-            });
+        let recovery = Rc::new(RefCell::new(Recovery::new(
+            Rc::clone(&session),
+            store,
+            options.rules.clone(),
+        )));
+        if let Some(snapshot) = startup {
+            recovery.borrow_mut().restore(&options.restore, &snapshot);
         }
-    })
-    .ok_or("cannot watch the socket")?;
-    tracing::info!(layouts = %layouts.display(), socket = %socket.display(), "running");
-    paneleter_macos::run(mtm);
-    drop(hotkey_watches);
-    Ok(())
+        if options.apply_rules {
+            recovery.borrow_mut().carry_out(Operation::ApplyRules)?;
+        }
+        if options.autosave_seconds != 0 {
+            recovery.borrow_mut().autosave()?;
+        }
+        let autosave = Rc::new(RefCell::new(autosaving(
+            mtm,
+            &recovery,
+            options.autosave_seconds,
+        )));
+        let layout_watch = watched(&layouts, {
+            let session = Rc::clone(&session);
+            let path = layouts.clone();
+            move || reload_layouts(&session, &path, &mut layout_reload)
+        });
+        let (hotkey_watch, keyboard) = match options.hotkeys.clone() {
+            None => (None, None),
+            Some(path) => {
+                let mut reload = Reload::default();
+                let file = watched(&path, {
+                    let session = Rc::clone(&session);
+                    let running = Rc::clone(&running);
+                    let path = path.clone();
+                    move || {
+                        let activation = running.borrow().activation_key.clone();
+                        reload_hotkeys(&session, &path, &mut reload, &activation);
+                    }
+                });
+                let keyboard = KeyboardLayoutWatch::new(mtm, {
+                    let session = Rc::clone(&session);
+                    move || {
+                        if let Ok(mut session) = session.try_borrow_mut() {
+                            warn_unbound(&path, session.rebind_hotkeys());
+                        }
+                    }
+                });
+                (file, Some(keyboard))
+            }
+        };
+        let config_watch = config_path.and_then(|path| {
+            watched(&path, {
+                let session = Rc::clone(&session);
+                let recovery = Rc::clone(&recovery);
+                let path = path.clone();
+                move || apply_settings(&arguments, &path, &session, &recovery, &running, &autosave)
+            })
+        });
+        tracing::info!(layouts = %layouts.display(), "managing windows");
+        Ok(Self {
+            session,
+            recovery,
+            _watches: vec![rule_watch, layout_watch, hotkey_watch, config_watch],
+            _keyboard: keyboard,
+        })
+    }
 }
 
 /// Applies `config.toml` as saved at `path` to the running daemon; settings

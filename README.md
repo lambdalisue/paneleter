@@ -53,13 +53,14 @@ just macos-import-identity  # once, with the shared signing secrets in the envir
 just install-macos
 ~/.local/bin/paneleter config init
 ~/.local/bin/paneleter config check
-~/.local/bin/paneleter service install
+open ~/Applications/Paneleter.app
 ```
 
 This installs `~/Applications/Paneleter.app` and `~/.local/bin/paneleter`.
 Existing configuration is preserved. Add `~/.local/bin` to your `PATH` to use
-`paneleter` directly. Open Paneleter.app once and grant it Accessibility access
-in System Settings if needed, then check `paneleter status`.
+`paneleter` directly. Open Paneleter.app and grant it Accessibility access in
+System Settings if needed. Its menu bar item opens the settings window, where
+"Open at login" starts it with each login.
 
 Use `PANELETER_APP_DIR` and `PANELETER_BIN_DIR` to select other install directories.
 Local builds use the existing shared `lambdalisue Release` certificate, the same
@@ -71,8 +72,9 @@ their own existing identity through `PANELETER_CODESIGN_IDENTITY` or
 disposable ad-hoc builds whose updates can require permissions again. Switching
 from an ad-hoc build to a certificate-signed build requires a new Accessibility
 grant. See [macOS signing](docs/spec/signing-macos.md) for details.
-See [desktop service](docs/spec/service.md) for starting, stopping, logs, and
-permission diagnostics.
+See [running Paneleter](docs/spec/service.md) for opening at login, logs, and
+permission diagnostics, and the [settings window](docs/spec/settings.md) for
+what it edits.
 
 ## Usage
 
@@ -81,8 +83,7 @@ updates the snapshot every two seconds. Recovery does not launch applications.
 
 ```sh
 paneleter doctor                        # validate settings and permissions
-paneleter service status                # inspect login service
-paneleter service logs                  # inspect recent startup errors
+paneleter settings                      # open the settings window
 paneleter daemon                        # restore latest
 paneleter daemon --restore none         # start without recovery
 paneleter snapshot save work            # save the current arrangement
