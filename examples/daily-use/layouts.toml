@@ -1,7 +1,6 @@
 # Use the standard catalog; add custom weighted-column layouts under [layouts].
 gap = { outer = 20, inner = 16 }
 stack = { offset = 12, depth = 4 }
-gravity = true
 
 [navigation]
 focus_cross_display = true

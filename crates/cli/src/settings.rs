@@ -163,7 +163,7 @@ pub fn initialize(
     Ok(())
 }
 const DEFAULT_CONFIG: &str = "# Paths are relative to this file.\nactivation_key = \"alt\"\nindicators = true\nrestore = \"latest\"\nautosave_seconds = 2\napply_rules = false\n";
-const DEFAULT_LAYOUTS: &str = "gap = { outer = 20, inner = 16 }\ngravity = true\n";
+const DEFAULT_LAYOUTS: &str = "gap = { outer = 20, inner = 16 }\n";
 const DEFAULT_HOTKEYS: &str = include_str!("settings/hotkeys.toml");
 
 #[cfg(test)]

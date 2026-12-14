@@ -7,8 +7,8 @@ column, equal or with a wider left or right column. Portrait displays receive
 one column with three panels. See [display policies](../../docs/spec/display-policies.md)
 for names, ratios, and classification boundaries.
 
-`layouts.toml` sets gaps, cascade presentation, downward gravity, and independent
-cross-display navigation preferences. It contains no display selectors or
+`layouts.toml` sets gaps, cascade presentation, and independent cross-display
+navigation preferences. It contains no display selectors or
 custom geometry. `rules.toml` demonstrates a personal policy for a named display
 and an optional existing-window placement; other displays retain standard
 fallback policies. An empty personal rule file is sufficient for automatic

@@ -146,14 +146,7 @@ impl Layout {
         occupied: &BTreeSet<usize>,
     ) -> BTreeMap<usize, Rect> {
         if let Some(columns) = &self.columns {
-            return columns.areas(
-                gap,
-                screen,
-                occupied,
-                self.panels
-                    .first()
-                    .is_some_and(|p| p.gravity == crate::Gravity::Down),
-            );
+            return columns.areas(gap, screen, occupied, true);
         }
         self.grown_cells(grid, occupied)
             .into_iter()

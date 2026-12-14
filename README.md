@@ -18,7 +18,6 @@ release. Snapshots restore the chosen layouts and window assignments.
 
 ```toml
 # layouts.toml: a custom layout, independent of display matching
-gravity = true
 
 [layouts.work]
 columns = [2, 1]
