@@ -40,6 +40,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/core/` | `paneleter-core`: configuration, layout computation, window state; platform-independent and pure |
 | `crates/cli/` | `paneleter`: the binary (daemon and CLI) |
 | `crates/macos/` | `paneleter-macos`: windows, displays and their changes through Accessibility; only its pure parts build on other systems |
+| `crates/settings/` | `paneleter-settings`: the settings window, and the edits it makes to the files; only the file edits build on other systems |
 | `docs/` | concept, ADRs, specs, references |
 | `scripts/` | release helpers that `just ci` also runs |
 | `assets/` | drawings shipped with the apps, and what is rendered from them |
@@ -76,6 +77,7 @@ Scoped Commits:
 | `core` | `crates/core/` |
 | `cli` | `crates/cli/` |
 | `macos` | `crates/macos/` |
+| `settings` | `crates/settings/` |
 | `docs` | `docs/concept.md`, `README.md`, `AGENTS.md` |
 | `adr` | `docs/adr/` |
 | `spec` | `docs/spec/` |

@@ -1,0 +1,16 @@
+[package]
+name = "paneleter-settings"
+description = "The settings window of paneleter and the file edits it makes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+paneleter-core = { path = "../core" }
+regex = "1.13.2"
+toml_edit = "0.25.21"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+dioxus = { version = "0.7.10", default-features = false, features = ["desktop", "macro", "html", "signals", "hooks", "launch"] }
+tracing = "0.1.44"
