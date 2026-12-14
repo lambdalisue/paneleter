@@ -11,6 +11,8 @@ scripts="$(cd -- "$(dirname -- "$0")" && pwd)"
 mkdir -p -- "$bundle/Contents/MacOS"
 cp -- "$built_program" "$bundle/Contents/MacOS/paneleter"
 chmod 755 "$bundle/Contents/MacOS/paneleter"
+mkdir -p -- "$bundle/Contents/Resources"
+cp -- "$scripts/../assets/macos/Paneleter.icns" "$bundle/Contents/Resources/Paneleter.icns"
 read -r app_command app_version < <("$bundle/Contents/MacOS/paneleter" --version)
 app_version="${app_version%%[-+]*}"
 cat > "$bundle/Contents/Info.plist" <<PLIST
@@ -21,6 +23,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleName</key><string>Paneleter</string>
 <key>CFBundleDisplayName</key><string>Paneleter</string>
 <key>CFBundleExecutable</key><string>paneleter</string>
+<key>CFBundleIconFile</key><string>Paneleter</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$app_version</string>
 <key>CFBundleVersion</key><string>$app_version</string>

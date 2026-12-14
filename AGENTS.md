@@ -42,6 +42,7 @@ Run `just ci` before reporting a change as done. CI runs the same recipe.
 | `crates/macos/` | `paneleter-macos`: windows, displays and their changes through Accessibility; only its pure parts build on other systems |
 | `docs/` | concept, ADRs, specs, references |
 | `scripts/` | release helpers that `just ci` also runs |
+| `assets/` | drawings shipped with the apps, and what is rendered from them |
 
 Platform crates join as `crates/<os>/` (`paneleter-macos`, …) when they are
 written.
@@ -80,6 +81,7 @@ Scoped Commits:
 | `spec` | `docs/spec/` |
 | `ci` | `.github/` |
 | `nix` | `flake.nix`, `flake.lock` |
+| `assets` | `assets/` |
 | `deps` | dependency updates |
 | `config` | example configurations in `examples/` |
 
