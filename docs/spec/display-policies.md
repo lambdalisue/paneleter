@@ -10,14 +10,14 @@ first member is the initial selection.
 Shape descriptions always state columns and rows explicitly. Horizontal ratios
 are listed left to right; vertical ratios are listed top to bottom.
 
-| Name             | Columns | Panels per column | Column weights | Vertical weights in each column |
-| ---------------- | ------- | ----------------- | -------------- | ------------------------------- |
-| `wide`           | 3       | 2                 | `1:1:1`        | `1:1`                           |
-| `wide-center`    | 3       | 2                 | `1:2:1`        | `1:1`                           |
-| `standard`       | 2       | 2                 | `1:1`          | `1:1`                           |
-| `standard-left`  | 2       | 2                 | `2:1`          | `1:1`                           |
-| `standard-right` | 2       | 2                 | `1:2`          | `1:1`                           |
-| `portrait`       | 1       | 3                 | `1`            | `1:1:1`                         |
+| Name             | Columns | Rows | Column weights | Row weights |
+| ---------------- | ------- | ---- | -------------- | ----------- |
+| `wide`           | 3       | 2    | `1:1:1`        | `1:1`       |
+| `wide-center`    | 3       | 2    | `1:2:1`        | `1:1`       |
+| `standard`       | 2       | 2    | `1:1`          | `1:1`       |
+| `standard-left`  | 2       | 2    | `2:1`          | `1:1`       |
+| `standard-right` | 2       | 2    | `1:2`          | `1:1`       |
+| `portrait`       | 1       | 3    | `1`            | `1:1:1`     |
 
 Panels of the two-row layouts are named after the six keys above the arrow keys,
 by position: `insert`, `home`, `pageup` across the top row and `delete`, `end`,

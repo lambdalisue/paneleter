@@ -31,10 +31,9 @@ focus_cross_display = true
 move_cross_display = false
 
 [layouts.work]
-columns = [
-  { weight = 1, panels = [{ weight = 1, alias = "main" }] },
-  { weight = 1, panels = [{ weight = 1 }, { weight = 1 }] },
-]
+columns = [2, 1]
+rows = [1, 1]
+aliases = { main = 1, side = 2 }
 ```
 
 Top-level fields:
@@ -51,21 +50,20 @@ Layout names and aliases use ASCII letters, digits, `-`, and `_`. Names are
 nonempty. Aliases begin with a letter and are unique within a layout. A custom
 name must not be a built-in name.
 
-Each layout has exactly one field, `columns`, a nonempty array of column tables.
-Each column has `weight` and `panels`. `panels` is a nonempty array of panel
-tables, ordered from top to bottom. A panel has `weight` and optional `alias`.
-All weights are required, finite, positive numbers. Each set of weights must
-have a finite sum. Weights describe ratios within their own array; scaling all
-weights in one array by the same positive factor preserves its proportions.
+A layout has `columns` and `rows`, nonempty arrays of weights, and optional
+`aliases`. Columns run left to right and divide the usable width; rows run top
+to bottom and divide the usable height. Every column is divided by the same
+rows, so a layout has one panel for each column and row. Panels cannot span
+cells, overlap, or reserve holes.
 
-Columns run left to right and divide the usable width. Panels divide the usable
-height of their own column. Each column fills the height of the display work
-area. Panels cannot span columns, overlap, or reserve holes.
+Weights are finite, positive numbers, and each array must have a finite sum.
+They describe ratios within their own array; scaling all weights in one array
+by the same positive factor preserves its proportions.
 
-Panel numbers begin at 1, ordered by their normalized top edge, then by their
-left edge, before gaps, gravity, or stacking. Equal vertical subdivisions thus
-number panels across the top row before the next row. An alias belongs to that
-base panel regardless of how much space it currently borrows.
+Panel numbers begin at 1 and run across the top row, left to right, then across
+each following row. `aliases` maps an alias to a panel number. Each panel has at
+most one alias, and an alias belongs to its base panel regardless of how much
+space it currently borrows.
 
 ## Gaps and stacking
 

@@ -13,8 +13,8 @@ display, and a portrait display can each have a suitable family of layouts.
 
 ## The model
 
-A **layout** defines columns and the panels stacked vertically inside each
-column, using relative sizes. Panels do not overlap. A **panel assignment**
+A **layout** divides the display into weighted columns and rows; each column
+and row meet in one panel. Panels do not overlap. A **panel assignment**
 records a window's place in that layout. Several windows can share one panel;
 they form a **stack** whose front window can be changed without splitting the
 panel. A **free window** has no assignment and remains under ordinary system

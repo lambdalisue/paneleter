@@ -23,19 +23,64 @@ impl<'de> Deserialize<'de> for Weight {
         Ok(Self(value.to_bits()))
     }
 }
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Definition {
+    columns: Vec<Weight>,
+    rows: Vec<Weight>,
+    #[serde(default)]
+    aliases: BTreeMap<String, usize>,
+}
+impl Definition {
+    fn columns(self) -> Result<Columns, Error> {
+        if self.columns.is_empty() || self.rows.is_empty() {
+            return Err(invalid("columns", "columns and rows must not be empty"));
+        }
+        let count = self.columns.len() * self.rows.len();
+        let mut names = vec![None; count];
+        for (alias, number) in self.aliases {
+            if !(1..=count).contains(&number) {
+                return Err(invalid(
+                    "aliases",
+                    format!("`{alias}` names panel {number}, which the layout does not have"),
+                ));
+            }
+            if names[number - 1].replace(alias).is_some() {
+                return Err(invalid("aliases", "a panel has at most one alias"));
+            }
+        }
+        let width = self.columns.len();
+        Ok(Columns {
+            columns: self
+                .columns
+                .iter()
+                .enumerate()
+                .map(|(column, &weight)| Column {
+                    weight,
+                    panels: self
+                        .rows
+                        .iter()
+                        .enumerate()
+                        .map(|(row, &weight)| WeightedPanel {
+                            weight,
+                            alias: names[row * width + column].take(),
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Columns {
     columns: Vec<Column>,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Column {
     weight: Weight,
     panels: Vec<WeightedPanel>,
 }
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct WeightedPanel {
     weight: Weight,
     alias: Option<String>,
@@ -48,7 +93,7 @@ struct File {
     gap: RawGap,
     stack: RawStack,
     navigation: Navigation,
-    layouts: BTreeMap<String, Columns>,
+    layouts: BTreeMap<String, Definition>,
 }
 fn parse_gap<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<RawGap, D::Error> {
     #[derive(Deserialize)]
@@ -98,12 +143,6 @@ fn sum(weights: impl Iterator<Item = f64>) -> Result<f64, Error> {
 }
 impl Columns {
     fn layout(self, gravity: Gravity) -> Result<Layout, Error> {
-        if self.columns.is_empty() || self.columns.iter().any(|c| c.panels.is_empty()) {
-            return Err(invalid(
-                "columns",
-                "columns and their panels must not be empty",
-            ));
-        }
         let width = sum(self.columns.iter().map(|c| c.weight.value()))?;
         let mut panels = Vec::new();
         let mut numbering = Vec::new();
@@ -263,24 +302,27 @@ pub(super) fn parse(text: &str) -> Result<LayoutFile, Error> {
         ("standard-right", vec![1., 2.], 2, TWO),
         ("portrait", vec![1.], 3, &[]),
     ] {
-        let definition = Columns {
-            columns: widths
-                .into_iter()
+        let width = widths.len();
+        let definition = Definition {
+            aliases: keys
+                .iter()
                 .enumerate()
-                .map(|(column, value): (usize, f64)| Column {
-                    weight: Weight(value.to_bits()),
-                    panels: (0..rows)
-                        .map(|row| WeightedPanel {
-                            weight: Weight(1f64.to_bits()),
-                            alias: keys.get(column).map(|keys| keys[row].to_owned()),
-                        })
-                        .collect(),
+                .flat_map(|(column, names)| {
+                    names
+                        .iter()
+                        .enumerate()
+                        .map(move |(row, alias)| ((*alias).to_owned(), row * width + column + 1))
                 })
                 .collect(),
+            columns: widths
+                .iter()
+                .map(|&value: &f64| Weight(value.to_bits()))
+                .collect(),
+            rows: vec![Weight(1f64.to_bits()); rows],
         };
-        layouts.insert(name.to_owned(), definition.layout(gravity)?);
+        layouts.insert(name.to_owned(), definition.columns()?.layout(gravity)?);
     }
-    for (name, columns) in raw.layouts {
+    for (name, definition) in raw.layouts {
         check_name("layouts", &name)?;
         if layouts.contains_key(&name) {
             return Err(invalid(
@@ -288,7 +330,7 @@ pub(super) fn parse(text: &str) -> Result<LayoutFile, Error> {
                 format!("`{name}` is a reserved built-in layout"),
             ));
         }
-        layouts.insert(name, columns.layout(gravity)?);
+        layouts.insert(name, definition.columns()?.layout(gravity)?);
     }
     let gap = match raw.gap {
         RawGap::Both(n) => Gap { outer: n, inner: n },
