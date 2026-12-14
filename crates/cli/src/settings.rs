@@ -122,6 +122,7 @@ pub fn validate(loaded: &Loaded) -> Result<(), String> {
 }
 
 /// What a saved configuration changes in a running daemon.
+#[cfg(any(test, target_os = "macos"))]
 #[derive(Debug, PartialEq)]
 pub struct Update {
     pub config: DaemonConfig,
@@ -132,6 +133,7 @@ pub struct Update {
 /// Decides what to apply when the configuration changes from `current` to
 /// `next` while running; `hotkeys` is the text of the hotkey file, if any.
 /// Settings that act only at startup are not a change to apply.
+#[cfg(any(test, target_os = "macos"))]
 pub fn update(
     current: &DaemonConfig,
     next: &DaemonConfig,
