@@ -88,7 +88,6 @@ struct WeightedPanel {
 #[derive(Deserialize)]
 #[serde(default, deny_unknown_fields)]
 struct File {
-    gravity: bool,
     #[serde(deserialize_with = "parse_gap")]
     gap: RawGap,
     stack: RawStack,
@@ -120,7 +119,6 @@ fn parse_gap<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<RawGap
 impl Default for File {
     fn default() -> Self {
         Self {
-            gravity: true,
             gap: RawGap::Sides(RawSides {
                 outer: 20,
                 inner: 16,
@@ -282,11 +280,7 @@ fn spans(start: i32, length: i32, gap: Gap, weights: impl Iterator<Item = f64>) 
 }
 pub(super) fn parse(text: &str) -> Result<LayoutFile, Error> {
     let raw: File = toml::from_str(text)?;
-    let gravity = if raw.gravity {
-        Gravity::Down
-    } else {
-        Gravity::None
-    };
+    let gravity = Gravity::Down;
     let mut layouts = BTreeMap::new();
     const THREE: &[[&str; 2]] = &[
         ["insert", "delete"],

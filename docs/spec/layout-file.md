@@ -24,7 +24,6 @@ missing layout is rejected as well.
 ```toml
 gap = { outer = 20, inner = 16 }
 stack = { offset = 12, depth = 4 }
-gravity = true
 
 [navigation]
 focus_cross_display = true
@@ -43,7 +42,6 @@ Top-level fields:
 | `layouts`    | table                        | empty                        | Custom named definitions             |
 | `gap`        | nonnegative integer or table | `{ outer = 20, inner = 16 }` | Outer and inter-panel gaps           |
 | `stack`      | table                        | `{ offset = 12, depth = 4 }` | Cascade presentation                 |
-| `gravity`    | boolean                      | `true`                       | Downward expansion into empty panels |
 | `navigation` | table                        | see below                    | Cross-display navigation policy      |
 
 Layout names and aliases use ASCII letters, digits, `-`, and `_`. Names are
@@ -94,5 +92,5 @@ nonpositive window frames; assignments remain available for a usable work area.
 | `move_cross_display`  | `false` | Directional move and swap may continue to another display |
 
 Explicit display-navigation commands cross displays regardless of these flags.
-Reloading the file applies navigation, gap, stack, and gravity changes without
+Reloading the file applies navigation, gap, and stack changes without
 restarting. There are no display selectors in this file.

@@ -1,6 +1,6 @@
 # Expand panels downward to preserve content arrangement
 
-Status: Accepted; supersedes [Borrow empty panels by gravity](20261212-borrow-empty-panels-by-gravity.md)
+Status: Superseded by [Always expand occupied panels downward](20261214-always-expand-occupied-panels-downward.md)
 
 ## Decision
 

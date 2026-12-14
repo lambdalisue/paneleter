@@ -11,10 +11,10 @@ The base area follows only from the layout and current display work area. The
 effective area includes empty panels borrowed below it. Borrowing never changes
 the panel's identity, number, alias, or window assignments.
 
-With gravity enabled, an occupied panel borrows consecutive empty panels
+An occupied panel borrows consecutive empty panels
 immediately below it in the same column, stopping at the next occupied panel or
 the bottom of the column. Its width and top edge stay fixed. It never expands
-upward or sideways. With gravity disabled, effective and base areas coincide.
+upward or sideways.
 
 When a borrowed panel receives a window, the borrower shrinks to make room.
 Removing the last window from a panel can let an occupied panel above extend

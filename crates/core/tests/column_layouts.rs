@@ -64,7 +64,6 @@ fn standard_panels_are_named_after_the_keys_above_the_arrows() {
 fn weighted_columns_and_rows_remove_actual_gaps_before_distributing_usable_space() {
     let file: LayoutFile = r#"
 gap = { outer = 10, inner = 20 }
-gravity = false
 [layouts.work]
 columns = [1, 2]
 rows = [1, 3]
@@ -96,7 +95,6 @@ fn every_column_is_divided_by_the_same_rows() {
 fn panels_are_numbered_across_the_top_row_first() {
     let file: LayoutFile = r#"
 gap = 0
-gravity = false
 [layouts.work]
 columns = [1, 1]
 rows = [1, 1]
@@ -220,7 +218,14 @@ fn weighted_layouts_reject_nonpositive_nonfinite_and_reserved_definitions() {
             .parse::<LayoutFile>()
             .is_err()
     );
-    assert!("gravity = \"left\"".parse::<LayoutFile>().is_err());
+}
+
+#[test]
+fn downward_expansion_cannot_be_turned_off() {
+    for value in ["false", "true", "\"left\""] {
+        let text = format!("gravity = {value}");
+        assert!(text.parse::<LayoutFile>().is_err(), "{text}");
+    }
 }
 
 #[test]
