@@ -22,6 +22,45 @@ fn an_empty_definition_file_provides_the_six_standard_layouts() {
 }
 
 #[test]
+fn standard_panels_are_named_after_the_keys_above_the_arrows() {
+    let file: LayoutFile = "".parse().unwrap();
+    let three = [
+        ("insert", "1"),
+        ("home", "2"),
+        ("pageup", "3"),
+        ("delete", "4"),
+        ("end", "5"),
+        ("pagedown", "6"),
+    ];
+    let two = [
+        ("insert", "1"),
+        ("pageup", "2"),
+        ("delete", "3"),
+        ("pagedown", "4"),
+    ];
+    for (name, aliases) in [
+        ("wide", three.as_slice()),
+        ("wide-center", three.as_slice()),
+        ("standard", two.as_slice()),
+        ("standard-left", two.as_slice()),
+        ("standard-right", two.as_slice()),
+    ] {
+        let layout = &file.layouts[name];
+        for &(alias, number) in aliases {
+            assert_eq!(layout.panel(alias), layout.panel(number), "{name} {alias}");
+            assert!(layout.panel(alias).is_some(), "{name} {alias}");
+        }
+        assert_eq!(layout.panel("home").is_some(), aliases.len() == 6);
+    }
+    assert!(
+        file.layouts["portrait"]
+            .panels
+            .iter()
+            .all(|panel| panel.alias.is_none())
+    );
+}
+
+#[test]
 fn weighted_columns_remove_actual_gaps_before_distributing_usable_space() {
     let file: LayoutFile = r#"
 gap = { outer = 10, inner = 20 }
@@ -125,7 +164,7 @@ fn weighted_layouts_reject_nonpositive_nonfinite_and_reserved_definitions() {
 }
 
 #[test]
-fn standard_defaults_have_visible_gaps_and_no_keyboard_specific_aliases() {
+fn standard_defaults_have_visible_gaps() {
     let file: LayoutFile = "".parse().unwrap();
     assert_eq!(
         file.gap,
@@ -133,12 +172,6 @@ fn standard_defaults_have_visible_gaps_and_no_keyboard_specific_aliases() {
             outer: 20,
             inner: 16
         }
-    );
-    assert!(
-        file.layouts
-            .values()
-            .flat_map(|l| &l.panels)
-            .all(|p| p.alias.is_none())
     );
 }
 

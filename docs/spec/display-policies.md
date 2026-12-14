@@ -19,8 +19,11 @@ are listed left to right; vertical ratios are listed top to bottom.
 | `standard-right` | 2       | 2                 | `1:2`          | `1:1`                           |
 | `portrait`       | 1       | 3                 | `1`            | `1:1:1`                         |
 
-Built-in panels have no aliases. Personal custom layouts can add aliases without
-coupling the catalog to a keyboard's physical key names.
+Panels of the two-row layouts are named after the six keys above the arrow keys,
+by position: `insert`, `home`, `pageup` across the top row and `delete`, `end`,
+`pagedown` across the bottom. A two-column layout drops the middle column's
+names, keeping its corners at `insert`, `pageup`, `delete` and `pagedown`.
+`portrait` panels have no aliases.
 
 ## Automatic family selection
 

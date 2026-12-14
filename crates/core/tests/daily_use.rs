@@ -7,11 +7,6 @@ fn daily_use_settings_use_the_standard_catalog_without_hardware_matching() {
         .unwrap();
     assert_eq!(file.layouts.len(), 6);
     assert!(file.displays.is_empty());
-    assert!(
-        file.layouts
-            .values()
-            .all(|layout| layout.panels.iter().all(|panel| panel.alias.is_none()))
-    );
 }
 
 #[test]
@@ -28,7 +23,7 @@ fn daily_use_binds_every_requested_navigation_command() {
     let file: HotkeyFile = include_str!("../../../examples/daily-use/hotkeys.toml")
         .parse()
         .unwrap();
-    assert_eq!(file.bindings.len(), 36);
+    assert_eq!(file.bindings.len(), 48);
     assert_eq!(
         file.bindings[&"ctrl-alt-return".parse().unwrap()],
         Request::TogglePlacement
@@ -81,6 +76,16 @@ fn daily_use_binds_every_requested_navigation_command() {
         assert_eq!(
             file.bindings[&format!("ctrl-alt-{number}").parse().unwrap()],
             Request::Place(number.to_string())
+        );
+    }
+    for key in ["insert", "home", "pageup", "delete", "end", "pagedown"] {
+        assert_eq!(
+            file.bindings[&format!("alt-{key}").parse().unwrap()],
+            Request::FocusPanel(key.to_owned())
+        );
+        assert_eq!(
+            file.bindings[&format!("ctrl-alt-{key}").parse().unwrap()],
+            Request::Place(key.to_owned())
         );
     }
     assert_eq!(

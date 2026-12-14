@@ -249,23 +249,30 @@ pub(super) fn parse(text: &str) -> Result<LayoutFile, Error> {
         Gravity::None
     };
     let mut layouts = BTreeMap::new();
-    for (name, widths, rows) in [
-        ("wide", vec![1., 1., 1.], 2),
-        ("wide-center", vec![1., 2., 1.], 2),
-        ("standard", vec![1., 1.], 2),
-        ("standard-left", vec![2., 1.], 2),
-        ("standard-right", vec![1., 2.], 2),
-        ("portrait", vec![1.], 3),
+    const THREE: &[[&str; 2]] = &[
+        ["insert", "delete"],
+        ["home", "end"],
+        ["pageup", "pagedown"],
+    ];
+    const TWO: &[[&str; 2]] = &[["insert", "delete"], ["pageup", "pagedown"]];
+    for (name, widths, rows, keys) in [
+        ("wide", vec![1., 1., 1.], 2, THREE),
+        ("wide-center", vec![1., 2., 1.], 2, THREE),
+        ("standard", vec![1., 1.], 2, TWO),
+        ("standard-left", vec![2., 1.], 2, TWO),
+        ("standard-right", vec![1., 2.], 2, TWO),
+        ("portrait", vec![1.], 3, &[]),
     ] {
         let definition = Columns {
             columns: widths
                 .into_iter()
-                .map(|value: f64| Column {
+                .enumerate()
+                .map(|(column, value): (usize, f64)| Column {
                     weight: Weight(value.to_bits()),
                     panels: (0..rows)
-                        .map(|_| WeightedPanel {
+                        .map(|row| WeightedPanel {
                             weight: Weight(1f64.to_bits()),
-                            alias: None,
+                            alias: keys.get(column).map(|keys| keys[row].to_owned()),
                         })
                         .collect(),
                 })
