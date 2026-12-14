@@ -4,8 +4,8 @@ A window manager that gives windows predictable places on each display.
 
 Paneleter provides layouts for wide, regular, and portrait displays, selected
 automatically by aspect ratio. Personal display rules choose which layouts a
-display can use; custom definitions describe columns and vertical panels using
-relative sizes.
+display can use; custom definitions describe columns and rows using relative
+sizes.
 
 Hold the **activation key** (Alt by default) to reveal panels. Use its shortcuts
 to focus, move, or swap windows, or hold it while dropping a dragged window into
@@ -21,10 +21,9 @@ release. Snapshots restore the chosen layouts and window assignments.
 gravity = true
 
 [layouts.work]
-columns = [
-  { weight = 2, panels = [{ weight = 1, alias = "main" }] },
-  { weight = 1, panels = [{ weight = 1 }, { weight = 1 }] },
-]
+columns = [2, 1]
+rows = [1, 1]
+aliases = { main = 1 }
 ```
 
 See the [layout format](docs/spec/layout-file.md),

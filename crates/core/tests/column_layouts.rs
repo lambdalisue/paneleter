@@ -61,15 +61,13 @@ fn standard_panels_are_named_after_the_keys_above_the_arrows() {
 }
 
 #[test]
-fn weighted_columns_remove_actual_gaps_before_distributing_usable_space() {
+fn weighted_columns_and_rows_remove_actual_gaps_before_distributing_usable_space() {
     let file: LayoutFile = r#"
 gap = { outer = 10, inner = 20 }
 gravity = false
 [layouts.work]
-columns = [
- { weight = 1, panels = [{ weight = 1 }, { weight = 3 }] },
- { weight = 2, panels = [{ weight = 1 }] },
-]
+columns = [1, 2]
+rows = [1, 3]
 "#
     .parse()
     .unwrap();
@@ -77,35 +75,93 @@ columns = [
         file.grid,
         file.gap,
         screen(940, 840),
-        &BTreeSet::from([0, 1, 2]),
+        &BTreeSet::from([0, 1, 2, 3]),
     );
-    assert_eq!(
-        areas[&0],
-        Rect {
-            x: 10,
-            y: 10,
-            w: 300,
-            h: 200
-        }
+    let rect = |x, y, w, h| Rect { x, y, w, h };
+    assert_eq!(areas[&0], rect(10, 10, 300, 200));
+    assert_eq!(areas[&1], rect(330, 10, 600, 200));
+    assert_eq!(areas[&2], rect(10, 230, 300, 600));
+    assert_eq!(areas[&3], rect(330, 230, 600, 600));
+}
+
+#[test]
+fn every_column_is_divided_by_the_same_rows() {
+    let file: LayoutFile = "[layouts.work]\ncolumns = [1, 1, 1]\nrows = [1, 1, 1]"
+        .parse()
+        .unwrap();
+    assert_eq!(file.layouts["work"].panels.len(), 9);
+}
+
+#[test]
+fn panels_are_numbered_across_the_top_row_first() {
+    let file: LayoutFile = r#"
+gap = 0
+gravity = false
+[layouts.work]
+columns = [1, 1]
+rows = [1, 1]
+"#
+    .parse()
+    .unwrap();
+    let layout = &file.layouts["work"];
+    let areas = layout.areas(
+        file.grid,
+        file.gap,
+        screen(200, 100),
+        &BTreeSet::from([0, 1, 2, 3]),
     );
-    assert_eq!(
-        areas[&1],
-        Rect {
-            x: 330,
-            y: 10,
-            w: 600,
-            h: 820
-        }
-    );
-    assert_eq!(
-        areas[&2],
-        Rect {
-            x: 10,
-            y: 230,
-            w: 300,
-            h: 600
-        }
-    );
+    let corners: Vec<_> = (0..4).map(|i| (areas[&i].x, areas[&i].y)).collect();
+    assert_eq!(corners, [(0, 0), (100, 0), (0, 50), (100, 50)]);
+}
+
+#[test]
+fn aliases_name_panels_by_their_numbers() {
+    let file: LayoutFile = r#"
+[layouts.work]
+columns = [2, 1]
+rows = [1, 1]
+aliases = { main = 1, below = 3 }
+"#
+    .parse()
+    .unwrap();
+    let layout = &file.layouts["work"];
+    assert_eq!(layout.panel("main"), Some(0));
+    assert_eq!(layout.panel("below"), Some(2));
+    assert_eq!(layout.panels[0].alias.as_deref(), Some("main"));
+    assert_eq!(layout.panels[1].alias, None);
+}
+
+#[test]
+fn aliases_reject_missing_panels_shared_panels_and_bad_names() {
+    for aliases in [
+        "{ main = 0 }",
+        "{ main = 5 }",
+        "{ main = 1, other = 1 }",
+        "{ 1st = 1 }",
+        "{ \"a b\" = 1 }",
+    ] {
+        let text = format!("[layouts.work]\ncolumns = [1, 1]\nrows = [1, 1]\naliases = {aliases}");
+        assert!(text.parse::<LayoutFile>().is_err(), "{aliases}");
+    }
+}
+
+#[test]
+fn a_layout_needs_columns_and_rows() {
+    for body in [
+        "columns = [1]",
+        "rows = [1]",
+        "columns = []\nrows = [1]",
+        "columns = [1]\nrows = []",
+    ] {
+        let text = format!("[layouts.work]\n{body}");
+        assert!(text.parse::<LayoutFile>().is_err(), "{body}");
+    }
+}
+
+#[test]
+fn columns_with_panels_of_their_own_are_rejected() {
+    let text = "[layouts.work]\ncolumns = [{ weight = 1, panels = [{ weight = 1 }] }]\nrows = [1]";
+    assert!(text.parse::<LayoutFile>().is_err());
 }
 
 #[test]
@@ -152,11 +208,15 @@ fn downward_expansion_keeps_width_top_and_panel_identity() {
 #[test]
 fn weighted_layouts_reject_nonpositive_nonfinite_and_reserved_definitions() {
     for weight in ["0", "-1", "nan", "inf"] {
-        let text = format!("[layouts.work]\ncolumns=[{{weight={weight},panels=[{{weight=1}}]}}]");
-        assert!(text.parse::<LayoutFile>().is_err(), "{weight}");
+        for text in [
+            format!("[layouts.work]\ncolumns=[{weight}]\nrows=[1]"),
+            format!("[layouts.work]\ncolumns=[1]\nrows=[{weight}]"),
+        ] {
+            assert!(text.parse::<LayoutFile>().is_err(), "{text}");
+        }
     }
     assert!(
-        "[layouts.wide]\ncolumns=[{weight=1,panels=[{weight=1}]}]"
+        "[layouts.wide]\ncolumns=[1]\nrows=[1]"
             .parse::<LayoutFile>()
             .is_err()
     );
@@ -185,19 +245,4 @@ fn a_partial_gap_table_keeps_the_other_default() {
             inner: 8
         }
     );
-}
-
-#[test]
-fn tiny_vertical_weights_do_not_change_panel_numbering_at_navigation_precision() {
-    let file: LayoutFile = r#"
-[layouts.work]
-columns=[
- {weight=1,panels=[{weight=1e-12,alias="first"},{weight=1,alias="third"}]},
- {weight=1,panels=[{weight=1,alias="second"}]},
-]
-"#
-    .parse()
-    .unwrap();
-    assert_eq!(file.layouts["work"].panel("second"), Some(1));
-    assert_eq!(file.layouts["work"].panel("third"), Some(2));
 }

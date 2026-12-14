@@ -1,6 +1,6 @@
 # Define layouts as weighted columns
 
-Status: Accepted
+Status: Superseded by [Divide every column of a layout by the same rows](20261214-divide-every-column-of-a-layout-by-the-same-rows.md)
 
 ## Decision
 
