@@ -71,3 +71,17 @@ layouts=["missing"]
     );
     assert_eq!(active(&state), "standard-right");
 }
+#[test]
+fn each_display_reports_its_layout_and_the_layouts_it_can_switch_to() {
+    let mut state = State::new("gap=0".parse().unwrap());
+    state.handle(Event::DisplaysChanged(vec![info(2400, 1000)]));
+    assert_eq!(
+        state.display_layouts(),
+        vec![DisplayLayouts {
+            display: DisplayId(1),
+            name: "Desk".into(),
+            layout: Some("wide".into()),
+            family: vec!["wide".into(), "wide-center".into()],
+        }]
+    );
+}

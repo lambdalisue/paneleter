@@ -42,10 +42,10 @@ export XDG_CONFIG_HOME="$root/config"
 export XDG_STATE_HOME="$root/state"
 "$cli" config init
 "$cli" config check
-"$cli" service install --dry-run > "$root/agent.plist"
-recorded_executable="$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$root/agent.plist")"
-expected_executable="$(cd -- "$app/Contents/MacOS" && pwd -P)/paneleter"
-[[ "$recorded_executable" == "$expected_executable" ]]
+# Opening the app, not running the command, starts Paneleter as a menu bar app.
+[[ "$(/usr/bin/plutil -extract LSEnvironment.PANELETER_APP_LAUNCH raw -o - "$app/Contents/Info.plist")" == 1 ]]
+[[ "$(/usr/bin/plutil -extract LSUIElement raw -o - "$app/Contents/Info.plist")" == true ]]
+[[ "$(readlink "$cli")" == "$(cd -- "$app/Contents/MacOS" && pwd -P)/paneleter" ]]
 cp "$XDG_CONFIG_HOME/paneleter/layouts.toml" "$root/layout.before"
 "$cli" config init
 cmp "$root/layout.before" "$XDG_CONFIG_HOME/paneleter/layouts.toml"

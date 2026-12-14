@@ -40,16 +40,6 @@ pub enum ConfigAction {
     Init,
     Check,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ServiceAction {
-    Install,
-    Uninstall,
-    Start,
-    Stop,
-    Restart,
-    Status,
-    Logs,
-}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Daemon(DaemonArgs),
@@ -60,12 +50,6 @@ pub enum Command {
     Doctor {
         options: DaemonArgs,
         request_permissions: bool,
-    },
-    Service {
-        action: ServiceAction,
-        config: Option<PathBuf>,
-        follow: bool,
-        dry_run: bool,
     },
     Status,
     Send(String),
@@ -107,7 +91,6 @@ impl Command {
                         request_permissions,
                     });
                 }
-                "service" => return service(args),
                 "status" => {
                     if args.next().is_some() {
                         return Err("status takes no arguments".into());
@@ -171,39 +154,6 @@ fn options(
         }
     }
     Ok(out)
-}
-fn service(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
-    let action = match args.next().as_deref() {
-        Some("install") => ServiceAction::Install,
-        Some("uninstall") => ServiceAction::Uninstall,
-        Some("start") => ServiceAction::Start,
-        Some("stop") => ServiceAction::Stop,
-        Some("restart") => ServiceAction::Restart,
-        Some("status") => ServiceAction::Status,
-        Some("logs") => ServiceAction::Logs,
-        _ => {
-            return Err("usage: service <install/uninstall/start/stop/restart/status/logs>".into());
-        }
-    };
-    let mut config = None;
-    let mut follow = false;
-    let mut dry_run = false;
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--config" if action == ServiceAction::Install => {
-                config = Some(args.next().ok_or("`--config` needs a path")?.into())
-            }
-            "--follow" if action == ServiceAction::Logs => follow = true,
-            "--dry-run" if action == ServiceAction::Install => dry_run = true,
-            other => return Err(format!("service does not take `{other}`")),
-        }
-    }
-    Ok(Command::Service {
-        action,
-        config,
-        follow,
-        dry_run,
-    })
 }
 #[cfg(test)]
 mod tests;

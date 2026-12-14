@@ -162,6 +162,16 @@ pub struct PanelHint {
     pub swaps: Vec<Hotkey>,
 }
 
+/// A connected display with the layout in effect and those it switches
+/// among.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DisplayLayouts {
+    pub display: DisplayId,
+    pub name: String,
+    pub layout: Option<String>,
+    pub family: Vec<String>,
+}
+
 /// Another display, as the display commands reach it from the one under the
 /// pointer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -836,6 +846,18 @@ impl State {
 
     /// The displays the display commands reach from the focused window, each
     /// once, in the order of the directions that reach it.
+    pub fn display_layouts(&self) -> Vec<DisplayLayouts> {
+        self.screens
+            .iter()
+            .map(|(&display, screen)| DisplayLayouts {
+                display,
+                name: screen.name.clone(),
+                layout: screen.layout.clone(),
+                family: self.family_for(display, &screen.name, screen.bounds),
+            })
+            .collect()
+    }
+
     pub fn display_hints(&self) -> Vec<DisplayHint> {
         let Some((_, space)) = self.focused_window() else {
             return Vec::new();

@@ -31,6 +31,8 @@ mod indicators;
 #[cfg(target_os = "macos")]
 mod input;
 #[cfg(target_os = "macos")]
+mod login_item;
+#[cfg(target_os = "macos")]
 mod observer;
 #[cfg(target_os = "macos")]
 mod panel_overlay;
@@ -60,6 +62,8 @@ pub use hotkeys::*;
 #[cfg(target_os = "macos")]
 pub use input::*;
 pub use key_codes::*;
+#[cfg(target_os = "macos")]
+pub use login_item::*;
 #[cfg(target_os = "macos")]
 pub use observer::*;
 pub use own_frames::*;

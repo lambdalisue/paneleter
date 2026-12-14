@@ -87,4 +87,4 @@ ln -s -- "$program_path" "$staging/paneleter-link"
 mv -f -- "$staging/paneleter-link" "$link_path"
 install_complete=true
 printf 'Installed %s\nCLI: %s\n' "$app_path" "$link_path"
-printf 'Next: %s config init\n      %s config check\n      %s service install\n' "$link_path" "$link_path" "$link_path"
+printf 'Next: %s config init\n      %s config check\n      open %s\n' "$link_path" "$link_path" "$app_path"

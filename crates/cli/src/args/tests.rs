@@ -63,7 +63,7 @@ fn missing_values_and_invalid_daemon_options_are_errors() {
     }
 }
 #[test]
-fn configuration_and_service_commands_do_not_go_to_the_daemon_socket() {
+fn configuration_commands_do_not_go_to_the_daemon_socket() {
     assert!(matches!(
         parse(&["config", "init"]).unwrap(),
         Command::Config {
@@ -85,18 +85,6 @@ fn configuration_and_service_commands_do_not_go_to_the_daemon_socket() {
             ..
         }
     ));
-    assert!(matches!(
-        parse(&["service", "install", "--config", "a.toml"]).unwrap(),
-        Command::Service {
-            action: ServiceAction::Install,
-            ..
-        }
-    ));
-    assert!(matches!(
-        parse(&["service", "logs", "--follow"]).unwrap(),
-        Command::Service { follow: true, .. }
-    ));
-    assert!(parse(&["service", "stop", "--follow"]).is_err());
     assert_eq!(parse(&["status"]), Ok(Command::Status));
 }
 #[test]
@@ -116,12 +104,14 @@ fn help_and_version() {
 }
 
 #[test]
-fn a_login_definition_can_be_reviewed_without_installing_it() {
-    assert!(matches!(
-        parse(&["service", "install", "--dry-run"]).unwrap(),
-        Command::Service { dry_run: true, .. }
-    ));
-    assert!(parse(&["service", "stop", "--dry-run"]).is_err());
+fn the_app_starts_at_login_instead_of_a_service_command() {
+    assert!(parse(&["service", "install"]).is_err());
+}
+
+#[test]
+fn opening_the_settings_window_goes_to_the_daemon() {
+    assert_eq!(parse(&["settings"]), Ok(Command::Send("settings".into())));
+    assert!(parse(&["settings", "now"]).is_err());
 }
 
 #[test]

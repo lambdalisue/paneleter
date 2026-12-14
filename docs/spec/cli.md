@@ -5,15 +5,14 @@ talks to it. Every command below acts on the running daemon, and the same
 words, without `paneleter`, are what a binding in the hotkey file runs.
 
 See [daemon configuration](daemon-config.md) for persistent settings, setup,
-and validation, and [desktop service](service.md) for login startup and lifecycle
-commands. These local management commands do not act on the focused window.
+and validation, and [running Paneleter](service.md) for the app, opening at
+login and lifecycle commands. These local management commands do not act on the focused window.
 
 ## Running the daemon
 
 `paneleter daemon` starts the daemon; it reads the layout file and the
 hotkey file and keeps watching them. Commands that act on the daemon report an error and
-exit with a non-zero status when no daemon is running. Local setup and service
-commands remain available without it.
+exit with a non-zero status when no daemon is running. Local setup commands remain available without it.
 
 ## Acting on the focused window
 
