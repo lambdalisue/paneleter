@@ -250,6 +250,7 @@ pub struct State {
     /// not sent again.
     frames: BTreeMap<WindowId, Rect>,
     clock: u64,
+    paused: bool,
 }
 
 impl State {
@@ -265,6 +266,7 @@ impl State {
             last_focused: BTreeMap::new(),
             frames: BTreeMap::new(),
             clock: 0,
+            paused: false,
         }
     }
 
@@ -291,6 +293,51 @@ impl State {
     }
 
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
+        if !self.paused {
+            return self.step(event);
+        }
+        let event = match event {
+            Event::Request(_)
+            | Event::WindowDragStarted { .. }
+            | Event::WindowDragEnded { .. }
+            | Event::WindowDropped { .. } => return Vec::new(),
+            Event::WindowMoved { window, frame } => Event::WindowFrameObserved { window, frame },
+            event => event,
+        };
+        self.step(event);
+        self.frames.clear();
+        Vec::new()
+    }
+
+    /// Stops moving windows and taking requests, while still following what
+    /// happens to windows so that [`State::resume`] can put them back.
+    pub fn pause(&mut self) {
+        self.paused = true;
+        self.frames.clear();
+        for window in self.windows.values_mut() {
+            window.drag = None;
+        }
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    /// Takes up window management again, moving every placed window back
+    /// into its panel.
+    pub fn resume(&mut self) -> Vec<Effect> {
+        if !std::mem::take(&mut self.paused) {
+            return Vec::new();
+        }
+        let spaces: BTreeSet<SpaceId> = self.windows.values().map(|w| w.space).collect();
+        spaces
+            .into_iter()
+            .flat_map(|space| self.lay_out(space))
+            .map(|(window, frame)| Effect::SetFrame { window, frame })
+            .collect()
+    }
+
+    fn step(&mut self, event: Event) -> Vec<Effect> {
         let mut dirty = BTreeSet::new();
         let mut focus = None;
         let mut effects: BTreeMap<WindowId, Rect> = BTreeMap::new();

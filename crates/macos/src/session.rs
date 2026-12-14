@@ -50,6 +50,7 @@ pub struct Session {
     indicator_timer: Option<Retained<NSTimer>>,
     pending_snapshot: Option<paneleter_core::Snapshot>,
     input: Option<InputWatch>,
+    activation: paneleter_core::ActivationKey,
     pointer_down: bool,
     /// Where the pointer last was during a drag.
     pointer_at: Option<Point>,
@@ -110,6 +111,7 @@ impl Session {
                 indicator_timer: None,
                 pending_snapshot: None,
                 input: None,
+                activation: activation.clone(),
                 pointer_down: false,
                 pointer_at: None,
                 activation_held: false,
@@ -143,17 +145,7 @@ impl Session {
                     NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, true, &block)
                 });
             }
-            let weak = Rc::downgrade(&session);
-            this.input = InputWatch::new(activation, move |input| {
-                weak.upgrade()
-                    .and_then(|session| Some(session.try_borrow_mut().ok()?.input(input)))
-                    .unwrap_or(false)
-            });
-            if this.input.is_none() {
-                tracing::warn!(
-                    "cannot watch the pointer and keyboard; panel discovery and drag placement are unavailable"
-                );
-            }
+            this.watch_input();
             let weak = Rc::downgrade(&session);
             this.display_watch = DisplayWatch::new(move || {
                 if let Some(session) = weak.upgrade()
@@ -195,7 +187,8 @@ impl Session {
         let Some(file) = &self.hotkey_file else {
             return Vec::new();
         };
-        let hotkeys = file.bindings.keys().cloned();
+        let paused = self.state.is_paused();
+        let hotkeys = file.bindings.keys().filter(|_| !paused).cloned();
         match &mut self.hotkeys {
             Some(bound) => bound.bind(hotkeys),
             None => hotkeys
@@ -228,6 +221,57 @@ impl Session {
     /// Carries out a command, as the CLI asks.
     pub fn request(&mut self, request: Request) {
         self.handle(Event::Request(request));
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.state.is_paused()
+    }
+
+    /// Stops moving windows and hands the hotkeys, the activation key and the
+    /// pointer back to applications until [`Session::resume`].
+    pub fn pause(&mut self) {
+        self.state.pause();
+        self.input = None;
+        self.pointer_down = false;
+        self.pointer_at = None;
+        self.activation_held = false;
+        self.grab = None;
+        self.dragging.clear();
+        self.bind_hotkeys();
+        self.overlay.hide();
+        self.sync_indicators();
+        tracing::info!("paused");
+    }
+
+    /// Takes up window management again and puts windows back into their
+    /// panels.
+    pub fn resume(&mut self) {
+        if !self.state.is_paused() {
+            return;
+        }
+        for effect in self.state.resume() {
+            self.apply(effect);
+        }
+        self.watch_input();
+        for (hotkey, error) in self.bind_hotkeys() {
+            tracing::warn!(%hotkey, %error, "a hotkey is left unbound");
+        }
+        self.sync_indicators();
+        tracing::info!("resumed");
+    }
+
+    fn watch_input(&mut self) {
+        let weak = self.this.clone();
+        self.input = InputWatch::new(&self.activation, move |input| {
+            weak.upgrade()
+                .and_then(|session| Some(session.try_borrow_mut().ok()?.input(input)))
+                .unwrap_or(false)
+        });
+        if self.input.is_none() {
+            tracing::warn!(
+                "cannot watch the pointer and keyboard; panel discovery and drag placement are unavailable"
+            );
+        }
     }
 
     fn rule_observations(&self) -> paneleter_core::RuleObservations {
@@ -449,9 +493,10 @@ impl Session {
             return;
         }
         let statuses = self.state.window_statuses();
-        if !statuses
-            .iter()
-            .any(|status| status.panel.is_some() && status.shown)
+        if self.state.is_paused()
+            || !statuses
+                .iter()
+                .any(|status| status.panel.is_some() && status.shown)
         {
             self.indicators
                 .as_mut()

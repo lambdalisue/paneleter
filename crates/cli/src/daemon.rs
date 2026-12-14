@@ -7,7 +7,9 @@ use std::rc::Rc;
 
 use objc2::MainThreadMarker;
 use paneleter_core::{Hotkey, HotkeyFile, LayoutFile, RulesFile};
-use paneleter_macos::{FileWatch, HotkeyError, KeyboardLayoutWatch, Readable, Session, is_trusted};
+use paneleter_macos::{
+    FileWatch, HotkeyError, KeyboardLayoutWatch, Readable, Session, StatusItem, is_trusted,
+};
 
 use crate::reload::{Outcome, Reload};
 use crate::{args::DaemonArgs, control::Operation, recovery::Recovery, snapshots::SnapshotStore};
@@ -155,6 +157,29 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
         });
         (file, keyboard)
     });
+    let _status_item = StatusItem::new(
+        mtm,
+        {
+            let session = Rc::clone(&session);
+            move || {
+                let mut session = session.borrow_mut();
+                if session.is_paused() {
+                    session.resume();
+                } else {
+                    session.pause();
+                }
+                session.is_paused()
+            }
+        },
+        {
+            let recovery = Rc::clone(&recovery);
+            move || {
+                if let Err(problem) = recovery.borrow_mut().carry_out(Operation::Quit) {
+                    tracing::warn!(%problem, "could not quit");
+                }
+            }
+        },
+    );
     let _commands = Readable::new(listener.as_raw_fd(), move || {
         while let Ok((stream, _)) = listener.accept() {
             if let Err(error) = stream.set_nonblocking(false) {

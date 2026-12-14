@@ -39,6 +39,8 @@ mod session;
 #[cfg(target_os = "macos")]
 mod spaces;
 #[cfg(target_os = "macos")]
+mod status_item;
+#[cfg(target_os = "macos")]
 mod window_decoration;
 #[cfg(target_os = "macos")]
 mod window_info;
@@ -66,6 +68,8 @@ pub use session::*;
 pub use space_key::*;
 #[cfg(target_os = "macos")]
 pub use spaces::window_spaces;
+#[cfg(target_os = "macos")]
+pub use status_item::*;
 
 #[cfg(target_os = "macos")]
 mod server_border;

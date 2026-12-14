@@ -61,3 +61,18 @@ startup failures. Background startup does not repeatedly display permission
 prompts. Grant Paneleter Accessibility access in System Settings when needed;
 the service retries after permission becomes available. macOS background-item
 controls may also prevent a disabled service from starting.
+
+## Menu bar
+
+While paneleter runs on macOS, it shows an item in the menu bar, whether it runs
+as the service or from a terminal. Its menu pauses or resumes window management
+and quits paneleter.
+
+While paused, paneleter moves no window and leaves its hotkeys, the activation
+key and the pointer to applications. It keeps following windows, so a window
+moved, resized or dragged meanwhile keeps its panel; a window closed meanwhile
+frees its panel. Resuming moves every placed window back into its panel and
+binds the hotkeys again. The menu bar item looks dimmed while paused.
+
+Quitting from the menu acts like `quit`: it saves the latest snapshot and exits
+normally, so the service does not start paneleter again before the next login.

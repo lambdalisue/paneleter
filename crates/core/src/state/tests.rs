@@ -2548,3 +2548,76 @@ mod panel_hints {
         assert_eq!(hints[1].focus, hotkeys(&[]));
     }
 }
+
+mod paused {
+    use super::*;
+
+    #[test]
+    fn hotkeys_change_nothing_while_paused() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.handle(Event::HotkeyFileChanged(
+            "[bindings]\n\"cmd-alt-2\" = \"place 2\"".parse().unwrap(),
+        ));
+        state.pause();
+        assert_eq!(
+            state.handle(Event::HotkeyPressed("cmd-alt-2".parse().unwrap())),
+            []
+        );
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(0));
+    }
+
+    #[test]
+    fn requests_change_nothing_while_paused() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.pause();
+        assert_eq!(place(&mut state, "2"), []);
+        assert_eq!(state.windows[&WindowId(1)].panel, Some(0));
+    }
+
+    #[test]
+    fn events_move_no_window_while_paused() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        state.pause();
+        assert_eq!(
+            state.handle(Event::WindowClosed {
+                window: WindowId(2)
+            }),
+            []
+        );
+    }
+
+    #[test]
+    fn a_window_moved_while_paused_keeps_its_panel() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        state.pause();
+        state.handle(Event::WindowMoved {
+            window: WindowId(1),
+            frame: rect(100, 100, 500, 400),
+        });
+        assert_eq!(state.resume(), [set(1, rect(0, 0, 600, 900))]);
+    }
+
+    #[test]
+    fn resuming_lays_out_every_placed_window_again() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        placed(&mut state, 2, "3");
+        state.pause();
+        state.handle(Event::WindowClosed {
+            window: WindowId(2),
+        });
+        assert_eq!(state.resume(), [set(1, rect(600, 0, 600, 900))]);
+    }
+
+    #[test]
+    fn resuming_when_not_paused_does_nothing() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        assert_eq!(state.resume(), []);
+    }
+}
