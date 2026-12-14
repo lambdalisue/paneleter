@@ -211,6 +211,10 @@ struct Window {
     frame: Option<Rect>,
     restore: Option<Restore>,
     drag: Option<Drag>,
+    /// The panel this window held in each layout of its display, kept while
+    /// layout changes alone move it, so returning to a layout undoes the
+    /// stacking a smaller one forced.
+    recall: BTreeMap<String, usize>,
 }
 
 /// What happened to a window while the user held it.
@@ -346,6 +350,7 @@ impl State {
                         frame: None,
                         restore: None,
                         drag: None,
+                        recall: BTreeMap::new(),
                     },
                 );
             }
@@ -929,11 +934,31 @@ impl State {
                     )
                 })
                 .unwrap_or_default();
+            let names = (old_file.layouts == self.file.layouts)
+                .then(|| old_screen.layout.as_ref().zip(screen.layout.as_ref()))
+                .flatten();
             for (&space, _) in self.spaces.iter().filter(|(_, id)| **id == display) {
+                let mut loads = vec![0usize; layout.panels.len()];
                 let mut groups: BTreeMap<usize, Vec<WindowId>> = BTreeMap::new();
-                for (&id, window) in self.windows.iter().filter(|(_, w)| w.space == space) {
-                    if let Some(panel) = window.panel {
+                for (&id, window) in self.windows.iter_mut().filter(|(_, w)| w.space == space) {
+                    let Some(panel) = window.panel else {
+                        continue;
+                    };
+                    let Some((old, new)) = names else {
+                        window.recall.clear();
                         groups.entry(panel).or_default().push(id);
+                        continue;
+                    };
+                    if window.recall.get(old) != Some(&panel) {
+                        window.recall.clear();
+                    }
+                    window.recall.insert(old.clone(), panel);
+                    match window.recall.get(new) {
+                        Some(&recalled) => {
+                            window.panel = Some(recalled);
+                            loads[recalled] += 1;
+                        }
+                        None => groups.entry(panel).or_default().push(id),
                     }
                 }
                 let mut assignments: Vec<_> = groups
@@ -965,7 +990,6 @@ impl State {
                     })
                     .collect();
                 assignments.sort_by_key(|(panel, _, targets)| (targets.len() != 1, *panel));
-                let mut loads = vec![0usize; layout.panels.len()];
                 for (_, windows, targets) in assignments {
                     let target = *targets
                         .iter()
@@ -988,7 +1012,11 @@ impl State {
                         .expect("each group has a destination");
                     loads[target] += windows.len();
                     for window in windows {
-                        self.windows.get_mut(&window).expect("known window").panel = Some(target);
+                        let window = self.windows.get_mut(&window).expect("known window");
+                        window.panel = Some(target);
+                        if let Some((_, new)) = names {
+                            window.recall.insert(new.clone(), target);
+                        }
                     }
                 }
             }

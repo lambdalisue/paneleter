@@ -1503,6 +1503,55 @@ portrait-1x2 = [
     }
 
     #[test]
+    fn returning_to_a_layout_restores_the_panels_windows_had_there() {
+        let mut state = filled();
+        state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        state.handle(Event::Request(Request::LayoutUse("wide-3x2".into())));
+        assert_eq!(
+            mapping(&state),
+            [Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)]
+        );
+    }
+
+    #[test]
+    fn a_cycle_through_the_family_restores_the_first_layout() {
+        let mut state = filled();
+        for _ in 0..3 {
+            state.handle(Event::Request(Request::LayoutNext));
+        }
+        assert_eq!(
+            mapping(&state),
+            [Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)]
+        );
+    }
+
+    #[test]
+    fn a_window_placed_in_between_is_not_restored() {
+        let mut state = filled();
+        state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        focus(&mut state, 1);
+        place(&mut state, "4");
+        state.handle(Event::Request(Request::LayoutUse("wide-3x2".into())));
+        assert_eq!(
+            mapping(&state),
+            [Some(6), Some(2), Some(3), Some(4), Some(5), Some(6)]
+        );
+    }
+
+    #[test]
+    fn a_window_opened_in_between_takes_the_usual_mapping() {
+        let mut state = filled();
+        state.handle(Event::Request(Request::LayoutUse("wide-2x2".into())));
+        placed(&mut state, 7, "2");
+        state.handle(Event::Request(Request::LayoutUse("wide-3x2".into())));
+        assert_eq!(
+            mapping(&state),
+            [Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)]
+        );
+        assert_eq!(state.windows[&WindowId(7)].panel, Some(2));
+    }
+
+    #[test]
     fn a_layout_change_does_not_remap_windows_on_another_display() {
         let mut state = filled();
         state.handle(Event::DisplaysChanged(vec![

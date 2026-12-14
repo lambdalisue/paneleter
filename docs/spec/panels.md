@@ -52,7 +52,14 @@ Equally suitable destinations are balanced to avoid unnecessary concentration,
 with deterministic choices. Expansion and cascade frames are computed from the
 complete resulting assignments, not from intermediate moves.
 
-Reloading edited definitions uses the same behavior as switching layouts.
+Switching back to a layout returns each window to the panel it held there, as
+long as only layout changes have moved it since. A window placed by hand in
+between, or opened in between, takes the overlap mapping instead. Switching from
+three columns to two and back therefore undoes the stacking the narrower layout
+forced.
+
+Reloading edited definitions uses the same behavior as switching layouts, except
+that it forgets the panels remembered for returning.
 Borrowed areas never bias reassignment or silently split an old stack.
 The detailed overlap and balancing cases belong in core tests.
 
