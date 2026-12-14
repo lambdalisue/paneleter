@@ -750,16 +750,21 @@ impl Session {
     /// Takes hold of the managed window frontmost under `point`, so the
     /// pointer moves it wherever it was pressed.
     fn grab(&mut self, point: Point) -> bool {
-        // The frontmost window under the pointer other than paneleter's own
-        // overlays, which let the pointer through; a menu or floating panel
-        // there keeps the click.
-        let own = std::process::id();
-        let Some(number) = on_screen_windows()
+        let stacked: Vec<_> = on_screen_windows()
             .into_iter()
-            .find(|server| server.pid != Some(own) && server.frame.contains(point))
-            .filter(|server| server.layer == 0)
-            .map(|server| server.number)
+            .map(|server| crate::grab_target::Stacked {
+                number: server.number,
+                pid: server.pid,
+                layer: server.layer,
+                alpha: server.alpha,
+                frame: server.frame,
+            })
+            .collect();
+        let displays: Vec<Rect> = self.displays.iter().map(|display| display.bounds).collect();
+        let Some(number) =
+            crate::grab_target::grab_target(&stacked, point, std::process::id(), &displays)
         else {
+            tracing::debug!(?point, "nothing to grab under the pointer");
             return false;
         };
         let Some(known) = self.windows.iter().find(|k| k.number == Some(number)) else {

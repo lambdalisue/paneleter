@@ -5,6 +5,8 @@
 #[cfg(any(test, target_os = "macos"))]
 mod frame_application;
 #[cfg(any(test, target_os = "macos"))]
+mod grab_target;
+#[cfg(any(test, target_os = "macos"))]
 mod hint_text;
 #[cfg(any(test, target_os = "macos"))]
 mod indicator_geometry;

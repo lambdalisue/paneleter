@@ -73,6 +73,9 @@ Pressing the primary pointer button over a managed window while the activation
 key is held grabs that window wherever it was pressed, and Paneleter moves it
 with the pointer. The press, drag and release go to Paneleter rather than the
 application. A press and release without movement only focuses the window.
+A menu or floating panel in front of the window keeps the click, but another
+application's overlay that covers a whole display, such as a notification
+layer, does not stop the grab.
 
 A native window drag can begin before or after the activation key is pressed.
 From the start of a grab or native drag until its completion, retain the pre-drag assignment and

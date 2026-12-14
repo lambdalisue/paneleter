@@ -2,8 +2,9 @@ use objc2_core_foundation::{
     CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType,
 };
 use objc2_core_graphics::{
-    CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds,
-    kCGWindowIsOnscreen, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName, kCGWindowOwnerPID,
+    CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowAlpha,
+    kCGWindowBounds, kCGWindowIsOnscreen, kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerName,
+    kCGWindowOwnerPID,
 };
 use paneleter_core::Rect;
 
@@ -12,6 +13,7 @@ pub(crate) struct OnScreenWindow {
     pub pid: Option<u32>,
     pub owner: String,
     pub layer: i64,
+    pub alpha: f64,
     pub onscreen: bool,
     pub frame: Rect,
 }
@@ -91,6 +93,11 @@ fn windows(options: CGWindowListOption) -> Vec<OnScreenWindow> {
                     .and_then(|pid| u32::try_from(pid).ok()),
                 owner,
                 layer,
+                alpha: window
+                    .get(unsafe { kCGWindowAlpha })
+                    .and_then(|value| value.downcast::<CFNumber>().ok())
+                    .and_then(|value| value.as_f64())
+                    .unwrap_or(1.),
                 onscreen: window
                     .get(unsafe { kCGWindowIsOnscreen })
                     .and_then(|value| value.downcast::<CFBoolean>().ok())
