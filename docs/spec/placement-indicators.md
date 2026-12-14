@@ -24,7 +24,7 @@ block input, and disappear without any action from the user.
 ## Border settings
 
 `config.toml` accepts an optional `borders` table. Omitted values use the defaults
-shown here. Settings take effect on daemon startup; layout-file reloads do not
+shown here. Settings take effect when `config.toml` is saved; layout-file reloads do not
 change border styling.
 
 ```toml

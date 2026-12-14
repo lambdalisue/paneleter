@@ -21,7 +21,9 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
     crate::settings::validate(&loaded)?;
     let layouts_explicit = loaded.layouts_explicit;
     let rules_explicit = loaded.rules_explicit;
+    let config_path = loaded.config_path;
     let options = loaded.daemon;
+    let running = Rc::new(RefCell::new(options.clone()));
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_env_filter(
@@ -120,33 +122,29 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
     if options.apply_rules {
         recovery.borrow_mut().carry_out(Operation::ApplyRules)?;
     }
-    let _autosave = if options.autosave_seconds == 0 {
-        None
-    } else {
+    if options.autosave_seconds != 0 {
         recovery.borrow_mut().autosave()?;
-        let recovery = Rc::clone(&recovery);
-        Some(paneleter_macos::Timer::new(
-            mtm,
-            options.autosave_seconds as f64,
-            move || {
-                if let Err(problem) = recovery.borrow_mut().autosave() {
-                    tracing::warn!(%problem, "could not save latest snapshot");
-                }
-            },
-        ))
-    };
+    }
+    let autosave = Rc::new(RefCell::new(autosaving(
+        mtm,
+        &recovery,
+        options.autosave_seconds,
+    )));
     let _layout_watch = watched(&layouts, {
         let session = Rc::clone(&session);
         let path = layouts.clone();
         move || reload_layouts(&session, &path, &mut layout_reload)
     });
-    let activation = options.activation_key.clone();
-    let hotkey_watches = options.hotkeys.map(|path| {
+    let hotkey_watches = options.hotkeys.clone().map(|path| {
         let mut reload = Reload::default();
         let file = watched(&path, {
             let session = Rc::clone(&session);
+            let running = Rc::clone(&running);
             let path = path.clone();
-            move || reload_hotkeys(&session, &path, &mut reload, &activation)
+            move || {
+                let activation = running.borrow().activation_key.clone();
+                reload_hotkeys(&session, &path, &mut reload, &activation);
+            }
         });
         let keyboard = KeyboardLayoutWatch::new(mtm, {
             let session = Rc::clone(&session);
@@ -157,6 +155,14 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
             }
         });
         (file, keyboard)
+    });
+    let _config_watch = config_path.map(|path| {
+        watched(&path, {
+            let session = Rc::clone(&session);
+            let recovery = Rc::clone(&recovery);
+            let path = path.clone();
+            move || apply_settings(&arguments, &path, &session, &recovery, &running, &autosave)
+        })
     });
     let _status_item = StatusItem::new(
         mtm,
@@ -197,6 +203,73 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
     paneleter_macos::run(mtm);
     drop(hotkey_watches);
     Ok(())
+}
+
+/// Applies `config.toml` as saved at `path` to the running daemon; settings
+/// that cannot be applied are reported and those in effect stay.
+fn apply_settings(
+    arguments: &DaemonArgs,
+    path: &Path,
+    session: &RefCell<Session>,
+    recovery: &Rc<RefCell<Recovery>>,
+    running: &RefCell<paneleter_core::DaemonConfig>,
+    autosave: &RefCell<Option<paneleter_macos::Timer>>,
+) {
+    let next = match crate::settings::load(arguments, |key| std::env::var_os(key)) {
+        Ok(loaded) => loaded.daemon,
+        Err(problem) => {
+            tracing::warn!(%problem, "kept the settings in effect");
+            return;
+        }
+    };
+    let hotkeys = next
+        .hotkeys
+        .as_ref()
+        .and_then(|path| std::fs::read_to_string(path).ok());
+    let update = match crate::settings::update(&running.borrow(), &next, hotkeys.as_deref()) {
+        Ok(Some(update)) => update,
+        Ok(None) => return,
+        Err(problem) => {
+            tracing::warn!(%problem, "kept the settings in effect");
+            return;
+        }
+    };
+    let Ok(mut session) = session.try_borrow_mut() else {
+        return;
+    };
+    let config = update.config;
+    session.use_settings(
+        config.indicators,
+        config.borders.clone(),
+        config.overlay.clone(),
+        &config.activation_key,
+    );
+    if let (Some(file), Some(hotkeys)) = (update.hotkeys, &config.hotkeys) {
+        warn_unbound(hotkeys, session.use_hotkeys(file));
+    }
+    drop(session);
+    if config.autosave_seconds != running.borrow().autosave_seconds {
+        let mtm = MainThreadMarker::new().expect("file watches run on the main thread");
+        *autosave.borrow_mut() = autosaving(mtm, recovery, config.autosave_seconds);
+    }
+    *running.borrow_mut() = config;
+    tracing::info!(file = %path.display(), "applied the settings");
+}
+
+/// Saves the latest snapshot every `seconds`, or never when it is zero.
+fn autosaving(
+    mtm: MainThreadMarker,
+    recovery: &Rc<RefCell<Recovery>>,
+    seconds: u64,
+) -> Option<paneleter_macos::Timer> {
+    (seconds != 0).then(|| {
+        let recovery = Rc::clone(recovery);
+        paneleter_macos::Timer::new(mtm, seconds as f64, move || {
+            if let Err(problem) = recovery.borrow_mut().autosave() {
+                tracing::warn!(%problem, "could not save latest snapshot");
+            }
+        })
+    })
 }
 
 /// Watches the file at `path` and calls `reload` after every change, and

@@ -122,6 +122,46 @@ pub fn validate(loaded: &Loaded) -> Result<Vec<String>, String> {
     Ok(warnings)
 }
 
+/// What a saved configuration changes in a running daemon.
+#[derive(Debug, PartialEq)]
+pub struct Update {
+    pub config: DaemonConfig,
+    /// The hotkey file resolved again, when the activation key changed.
+    pub hotkeys: Option<HotkeyFile>,
+}
+
+/// Decides what to apply when the configuration changes from `current` to
+/// `next` while running; `hotkeys` is the text of the hotkey file, if any.
+/// Settings that act only at startup are not a change to apply.
+pub fn update(
+    current: &DaemonConfig,
+    next: &DaemonConfig,
+    hotkeys: Option<&str>,
+) -> Result<Option<Update>, String> {
+    let live = |config: &DaemonConfig| {
+        (
+            config.activation_key.clone(),
+            config.indicators,
+            config.borders.clone(),
+            config.overlay.clone(),
+            config.autosave_seconds,
+        )
+    };
+    if live(current) == live(next) {
+        return Ok(None);
+    }
+    let hotkeys = match hotkeys {
+        Some(text) if current.activation_key != next.activation_key => Some(
+            HotkeyFile::with_activation(text, &next.activation_key).map_err(|e| e.to_string())?,
+        ),
+        _ => None,
+    };
+    Ok(Some(Update {
+        config: next.clone(),
+        hotkeys,
+    }))
+}
+
 pub fn initialize(
     options: &DaemonArgs,
     env: impl Fn(&str) -> Option<OsString>,

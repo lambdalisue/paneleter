@@ -116,3 +116,49 @@ fn builtins_allow_missing_default_files_but_explicit_paths_must_exist() {
         assert!(validate(&load(&options, root.env()).unwrap()).is_err());
     }
 }
+
+fn running(text: &str) -> DaemonConfig {
+    text.parse().unwrap()
+}
+
+#[test]
+fn a_saved_configuration_that_changes_nothing_running_is_ignored() {
+    let current = running("activation_key = \"alt\"\n");
+    let next = running("activation_key = \"alt\"\nrestore = \"none\"\n");
+    assert_eq!(update(&current, &next, None), Ok(None));
+}
+
+#[test]
+fn a_changed_activation_key_resolves_the_hotkeys_again() {
+    let current = running("activation_key = \"alt\"\n");
+    let next = running("activation_key = \"alt-cmd\"\n");
+    let changed = update(
+        &current,
+        &next,
+        Some("[bindings]\n\"mod-h\" = \"focus left\"\n"),
+    )
+    .unwrap()
+    .unwrap();
+    let hotkeys = changed.hotkeys.unwrap();
+    let hotkey = hotkeys.bindings.keys().next().unwrap();
+    assert_eq!(hotkey.to_string(), "alt-super-h");
+}
+
+#[test]
+fn an_activation_key_that_makes_bindings_collide_is_rejected() {
+    let current = running("activation_key = \"alt\"\n");
+    let next = running("activation_key = \"ctrl\"\n");
+    let bindings = "[bindings]\n\"mod-h\" = \"focus left\"\n\"ctrl-mod-h\" = \"move left\"\n";
+    assert!(update(&current, &next, Some(bindings)).is_err());
+}
+
+#[test]
+fn display_settings_change_without_touching_the_hotkeys() {
+    let current = running("indicators = true\n");
+    let next = running("indicators = false\n");
+    let changed = update(&current, &next, Some("[bindings]\n"))
+        .unwrap()
+        .unwrap();
+    assert!(!changed.config.indicators);
+    assert!(changed.hotkeys.is_none());
+}
