@@ -48,6 +48,7 @@ fn a_panel_names_its_number_alias_and_each_kind_of_shortcut() {
             alias: Some("home".into()),
             frame: FRAME,
         },
+        focused: false,
         focus: hotkeys(&["alt-home", "alt-l"]),
         moves: hotkeys(&["ctrl-alt-home"]),
         swaps: hotkeys(&["alt-shift-l"]),

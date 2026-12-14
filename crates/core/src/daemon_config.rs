@@ -8,6 +8,7 @@ use std::str::FromStr;
 pub struct DaemonConfig {
     pub activation_key: crate::ActivationKey,
     pub borders: crate::BorderConfig,
+    pub overlay: crate::OverlayConfig,
     pub layouts: Option<PathBuf>,
     pub hotkeys: Option<PathBuf>,
     pub rules: Option<PathBuf>,
@@ -22,6 +23,7 @@ impl Default for DaemonConfig {
         Self {
             activation_key: crate::ActivationKey::default(),
             borders: crate::BorderConfig::default(),
+            overlay: crate::OverlayConfig::default(),
             layouts: None,
             hotkeys: None,
             rules: None,

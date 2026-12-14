@@ -105,3 +105,37 @@ fn the_entire_border_feature_can_be_disabled_without_disabling_other_indicators(
     assert!(config.indicators);
     assert!(DaemonConfig::default().borders.enabled);
 }
+
+#[test]
+fn overlay_settings_customize_each_part_and_preserve_omitted_defaults() {
+    let config: DaemonConfig = r##"
+[overlay]
+panel_fill="#11223344"
+focused_border="#55667788"
+"##
+    .parse()
+    .unwrap();
+    let defaults = crate::OverlayConfig::default();
+    assert_eq!(
+        config.overlay.panel_fill.components(),
+        [0x11, 0x22, 0x33, 0x44]
+    );
+    assert_eq!(
+        config.overlay.focused_border.components(),
+        [0x55, 0x66, 0x77, 0x88]
+    );
+    assert_eq!(config.overlay.focused_fill, defaults.focused_fill);
+    assert_eq!(config.overlay.card, defaults.card);
+}
+
+#[test]
+fn invalid_overlay_settings_are_rejected() {
+    for field in ["panel_fill='blue'", "card='#12345'", "unknown='#000000'"] {
+        assert!(
+            format!("[overlay]\n{field}")
+                .parse::<DaemonConfig>()
+                .is_err(),
+            "{field}"
+        );
+    }
+}

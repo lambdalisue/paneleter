@@ -77,6 +77,7 @@ pub fn run(arguments: DaemonArgs) -> Result<(), String> {
         mtm,
         options.indicators,
         options.borders.clone(),
+        options.overlay.clone(),
         &options.activation_key,
     );
     let mut rule_reload = Reload::default();

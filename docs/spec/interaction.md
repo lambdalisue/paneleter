@@ -27,6 +27,7 @@ managed display under the pointer, in its shown workspace. The overlay follows
 the pointer to another display. Labels identify panel numbers and any aliases,
 and list apart the hotkeys that focus, move and swap into each panel, whether
 bound to its number or alias or to a direction from the focused window's panel.
+The panel holding the focused window is marked apart from the others.
 Show base areas, including empty borrowed panels, so every placement
 destination remains discoverable. The overlay does not obscure the distinction
 between those destinations and a window's expanded area.
@@ -41,6 +42,30 @@ The overlay takes neither keyboard focus nor pointer input. Releasing the key
 removes it, even when no shortcut was used. This held-key overlay is separate
 from persistent placement outlines; disabling outlines does not disable panel
 discovery. Existing outlines continue to follow each window's actual frame.
+
+## Overlay settings
+
+`config.toml` accepts an optional `overlay` table of colors for what the
+activation key reveals. Each is `#RRGGBB` or `#RRGGBBAA`, and its alpha sets
+how strongly that part shows. Omitted values use the defaults shown here.
+Settings take effect on daemon startup.
+
+```toml
+[overlay]
+panel_fill = "#007AFF1A"
+panel_border = "#007AFF99"
+focused_fill = "#34C75938"
+focused_border = "#34C759D9"
+target_fill = "#007AFF59"
+target_border = "#007AFFE6"
+display_fill = "#00000040"
+display_border = "#FFFFFF66"
+card = "#000000BF"
+```
+
+`panel_*` paints every panel, `focused_*` the panel holding the focused window,
+and `target_*` the panel a drag would drop into. `display_*` covers the other
+displays, and `card` is the background behind each label's text.
 
 ## Drag placement
 

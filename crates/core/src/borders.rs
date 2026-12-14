@@ -4,6 +4,9 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BorderColor([u8; 4]);
 impl BorderColor {
+    pub const fn new(rgba: [u8; 4]) -> Self {
+        Self(rgba)
+    }
     pub fn components(self) -> [u8; 4] {
         self.0
     }

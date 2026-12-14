@@ -37,7 +37,9 @@ An optional `borders` table enables or disables placement borders and controls
 focused and unfocused colors and widths,
 contrast edges, opacity, offset, and corner geometry. Its format and defaults
 are defined in [placement indicators](placement-indicators.md). It affects
-placement borders, independently of activation-key panel discovery.
+placement borders, independently of activation-key panel discovery. An
+optional `overlay` table sets the colors of activation-key panel discovery; see
+[panel interaction](interaction.md).
 
 `indicators` and `apply_rules` are booleans. `restore` is `latest`, `none`, or a
 valid snapshot name. `autosave_seconds` is an integer from 0 to 86400; zero

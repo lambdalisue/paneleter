@@ -6,7 +6,7 @@ use objc2_app_kit::{
 };
 use objc2_core_graphics::{CGDisplayBounds, CGMainDisplayID};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-use paneleter_core::{DisplayHint, PanelArea, PanelHint, Rect};
+use paneleter_core::{BorderColor, DisplayHint, OverlayConfig, PanelArea, PanelHint, Rect};
 
 use crate::hint_text::{HintText, display_text, panel_text};
 
@@ -32,14 +32,16 @@ struct Tile {
 pub(crate) struct PanelOverlay {
     tiles: Vec<Tile>,
     highlighted: Option<(paneleter_core::DisplayId, usize)>,
+    style: OverlayConfig,
     mtm: MainThreadMarker,
 }
 
 impl PanelOverlay {
-    pub(crate) fn new(mtm: MainThreadMarker) -> Self {
+    pub(crate) fn new(mtm: MainThreadMarker, style: OverlayConfig) -> Self {
         Self {
             tiles: Vec::new(),
             highlighted: None,
+            style,
             mtm,
         }
     }
@@ -75,10 +77,8 @@ impl PanelOverlay {
             for tile in &self.tiles {
                 if let Content::Panel(hint) = &tile.content {
                     let area = &hint.area;
-                    paint(
-                        &tile.shape,
-                        highlighted == Some((area.display, area.number)),
-                    );
+                    let targeted = highlighted == Some((area.display, area.number));
+                    paint(&tile.shape, &self.style, hint.focused, targeted);
                 }
             }
             self.highlighted = highlighted;
@@ -136,11 +136,11 @@ impl PanelOverlay {
         shape.setCornerRadius(12.);
         shape.setContentViewMargins(NSSize::new(0., 0.));
         match &content {
-            Content::Panel(_) => paint(&shape, false),
-            Content::Hint(_) => paint_hint(&shape),
+            Content::Panel(hint) => paint(&shape, &self.style, hint.focused, false),
+            Content::Hint(_) => paint_hint(&shape, &self.style),
         }
         if let Some(view) = shape.contentView() {
-            view.addSubview(&card(self.mtm, &text, frame));
+            view.addSubview(&card(self.mtm, &text, frame, self.style.card));
         }
         window.setContentView(Some(&shape));
         Tile {
@@ -157,17 +157,29 @@ impl Drop for PanelOverlay {
     }
 }
 
-fn paint(shape: &NSBox, highlighted: bool) {
-    let accent = NSColor::systemBlueColor();
-    let (fill, width) = if highlighted { (0.45, 4.) } else { (0.18, 2.) };
-    shape.setFillColor(&accent.colorWithAlphaComponent(fill));
-    shape.setBorderColor(&accent.colorWithAlphaComponent(0.9));
+/// Paints a panel: a drag's target over the focused window's panel, and that
+/// over the rest.
+fn paint(shape: &NSBox, style: &OverlayConfig, focused: bool, targeted: bool) {
+    let (fill, border, width) = if targeted {
+        (style.target_fill, style.target_border, 4.)
+    } else if focused {
+        (style.focused_fill, style.focused_border, 3.)
+    } else {
+        (style.panel_fill, style.panel_border, 1.5)
+    };
+    shape.setFillColor(&color(fill));
+    shape.setBorderColor(&color(border));
     shape.setBorderWidth(width);
+}
+
+fn color(color: BorderColor) -> Retained<NSColor> {
+    let [r, g, b, a] = color.rgba(1.);
+    NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, a)
 }
 
 /// An opaque card holding `text`, centred in a tile of `frame`'s size, so the
 /// text stays legible over whatever the tile covers.
-fn card(mtm: MainThreadMarker, text: &HintText, frame: Rect) -> Retained<NSBox> {
+fn card(mtm: MainThreadMarker, text: &HintText, frame: Rect, fill: BorderColor) -> Retained<NSBox> {
     const PADDING: f64 = 18.;
     const SPACING: f64 = 8.;
     let label = |string: &str, font: Retained<NSFont>, color: Retained<NSColor>| {
@@ -220,7 +232,7 @@ fn card(mtm: MainThreadMarker, text: &HintText, frame: Rect) -> Retained<NSBox> 
     card.setTitlePosition(NSTitlePosition::NoTitle);
     card.setCornerRadius(14.);
     card.setContentViewMargins(NSSize::new(0., 0.));
-    card.setFillColor(&NSColor::blackColor().colorWithAlphaComponent(0.82));
+    card.setFillColor(&color(fill));
     card.setBorderColor(&NSColor::whiteColor().colorWithAlphaComponent(0.25));
     card.setBorderWidth(1.);
     card.setFrame(NSRect::new(
@@ -247,9 +259,9 @@ fn card(mtm: MainThreadMarker, text: &HintText, frame: Rect) -> Retained<NSBox> 
     card
 }
 
-fn paint_hint(shape: &NSBox) {
-    shape.setFillColor(&NSColor::blackColor().colorWithAlphaComponent(0.45));
-    shape.setBorderColor(&NSColor::whiteColor().colorWithAlphaComponent(0.5));
+fn paint_hint(shape: &NSBox, style: &OverlayConfig) {
+    shape.setFillColor(&color(style.display_fill));
+    shape.setBorderColor(&color(style.display_border));
     shape.setBorderWidth(2.);
 }
 

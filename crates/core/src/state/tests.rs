@@ -2574,6 +2574,18 @@ mod panel_hints {
     }
 
     #[test]
+    fn the_panel_of_the_focused_window_is_marked() {
+        let mut state = hinted();
+        focus(&mut state, 1);
+        let hints = state.panel_hints(Point { x: 100, y: 100 });
+        let focused: Vec<_> = hints.iter().map(|hint| hint.focused).collect();
+        assert_eq!(focused, [false, true, false]);
+        state.handle(Event::UnmanagedFocused);
+        let hints = state.panel_hints(Point { x: 100, y: 100 });
+        assert!(hints.iter().all(|hint| !hint.focused));
+    }
+
+    #[test]
     fn a_panel_on_a_display_without_the_focused_window_lists_no_shortcuts() {
         let mut state = hinted();
         state.handle(Event::UnmanagedFocused);

@@ -26,3 +26,5 @@ pub use daemon_config::*;
 
 mod borders;
 pub use borders::*;
+mod overlay;
+pub use overlay::*;

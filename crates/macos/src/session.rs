@@ -90,6 +90,7 @@ impl Session {
         mtm: MainThreadMarker,
         indicators: bool,
         borders: paneleter_core::BorderConfig,
+        overlay: paneleter_core::OverlayConfig,
         activation: &paneleter_core::ActivationKey,
     ) -> Rc<RefCell<Session>> {
         let session = Rc::new_cyclic(|this| {
@@ -116,7 +117,7 @@ impl Session {
                 pointer_at: None,
                 activation_held: false,
                 grab: None,
-                overlay: PanelOverlay::new(mtm),
+                overlay: PanelOverlay::new(mtm, overlay),
                 dragging: Vec::new(),
             })
         });

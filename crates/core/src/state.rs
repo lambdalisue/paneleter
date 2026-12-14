@@ -155,6 +155,8 @@ pub struct PanelArea {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PanelHint {
     pub area: PanelArea,
+    /// Whether the focused window is in this panel.
+    pub focused: bool,
     pub focus: Vec<Hotkey>,
     pub moves: Vec<Hotkey>,
     pub swaps: Vec<Hotkey>,
@@ -768,6 +770,7 @@ impl State {
             .into_iter()
             .map(|area| PanelHint {
                 area,
+                focused: false,
                 focus: Vec::new(),
                 moves: Vec::new(),
                 swaps: Vec::new(),
@@ -781,6 +784,12 @@ impl State {
         };
         if self.focused_window().map(|(_, focused)| focused) != Some(space) {
             return hints;
+        }
+        let placed = self
+            .focused_window()
+            .and_then(|(window, _)| self.windows[&window].panel);
+        for hint in &mut hints {
+            hint.focused = placed == Some(hint.area.number - 1);
         }
         let from = self.focused_at_panel().map(|(_, _, panel, _)| panel);
         let occupied: BTreeSet<usize> = self.focus_stacks(space, layout).into_keys().collect();
