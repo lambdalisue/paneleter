@@ -219,6 +219,16 @@ pub fn focused_window(pid: i32) -> Result<Window, AxError> {
     Ok(Window { element, pid })
 }
 
+/// [`focused_window`], giving up after `seconds` with `kAXErrorCannotComplete`
+/// instead of waiting out the system's timeout, so an application that does
+/// not answer stalls the caller only that long.
+pub fn focused_window_within(pid: i32, seconds: f32) -> Result<Window, AxError> {
+    let application = unsafe { AXUIElement::new_application(pid) };
+    unsafe { application.set_messaging_timeout(seconds) };
+    let element = element(&application, "AXFocusedWindow")?;
+    Ok(Window { element, pid })
+}
+
 /// Why the Accessibility API refused a request: the attribute asked for and
 /// the `AXError` code it answered with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -226,6 +236,13 @@ pub fn focused_window(pid: i32) -> Result<Window, AxError> {
 pub struct AxError {
     pub attribute: &'static str,
     pub code: i32,
+}
+
+impl AxError {
+    /// Whether the attribute has no value, rather than the read failing.
+    pub fn is_no_value(&self) -> bool {
+        self.code == AXError::NoValue.0
+    }
 }
 
 fn element(element: &AXUIElement, name: &'static str) -> Result<CFRetained<AXUIElement>, AxError> {

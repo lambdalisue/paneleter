@@ -25,8 +25,8 @@ use crate::spaces::{window_number, window_spaces};
 use crate::window_info::on_screen_windows;
 use crate::{
     Change, DisplayWatch, HotkeyError, Hotkeys, Input, InputWatch, Observer, OwnFrames, Window,
-    activate, application_windows, applications, displays, focused_window, frontmost_application,
-    shown_space, window_space,
+    activate, application_windows, applications, displays, focused_window, focused_window_within,
+    frontmost_application, shown_space, window_space,
 };
 
 /// The core's state wired to the desktop: window changes become events,
@@ -210,6 +210,7 @@ impl Session {
                 if let Some(session) = this.upgrade()
                     && let Ok(mut session) = session.try_borrow_mut()
                 {
+                    session.catch_up_focus();
                     session.handle(Event::HotkeyPressed(hotkey));
                 }
             });
@@ -947,6 +948,45 @@ impl Session {
     fn activated(&mut self, pid: i32) {
         self.adopt(pid);
         self.focus_of(pid);
+    }
+
+    /// Reads the focused window of the frontmost application again. Some
+    /// applications report no focus change when the user switches between
+    /// their own windows, and the application stays active, so without this
+    /// a hotkey would act on the window of that application focused before.
+    fn catch_up_focus(&mut self) {
+        let Some(pid) = frontmost_application() else {
+            return;
+        };
+        self.adopt(pid);
+        // A hotkey usually includes the activation key, and while it is held
+        // the tap that withholds pointer input is on: waiting out the system's timeout on
+        // an application that does not answer would stall every application.
+        let focused = match focused_window_within(pid, 0.25) {
+            Ok(window) => {
+                self.open(window.clone());
+                self.id_of(&window)
+            }
+            Err(error) if error.is_no_value() => None,
+            // A busy application can fail to answer; the focus known so far
+            // is a better guess than none.
+            Err(error) => {
+                tracing::debug!(pid, %error, "focus left as known");
+                return;
+            }
+        };
+        let known = self
+            .state
+            .window_statuses()
+            .into_iter()
+            .find(|status| status.focused)
+            .map(|status| status.window);
+        if focused != known {
+            self.handle(match focused {
+                Some(window) => Event::WindowFocused { window },
+                None => Event::UnmanagedFocused,
+            });
+        }
     }
 
     /// Takes the focused window of the application running as `pid`.
