@@ -18,7 +18,9 @@ such as `alt` still refer to their physical logical modifier.
 Holding the activation key alone does not run a command. Unbound combinations
 retain native behavior; observing the modifier does not consume it. A
 registered Paneleter shortcut runs its action rather than reaching the focused
-application. The hotkey file remains optional for keyboard actions.
+application. The hotkey file remains optional for keyboard actions. A shortcut
+acts on the window focused when it is pressed, also when that is another window
+of the application focused before.
 
 ## Panel discovery
 
