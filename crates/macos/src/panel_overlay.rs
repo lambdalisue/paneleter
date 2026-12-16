@@ -51,14 +51,14 @@ impl Tile {
                 .setFrame_display(appkit_frame(inset_frame(frame)), true);
         }
         let text = content.text();
-        if (before.w, before.h) != (frame.w, frame.h) || self.content.text() != text {
-            if let Some(view) = self.shape.contentView() {
-                let children = view.subviews();
-                for child in children.iter() {
-                    child.removeFromSuperview();
-                }
-                view.addSubview(&card(mtm, &text, inset_frame(frame), style.card));
+        if ((before.w, before.h) != (frame.w, frame.h) || self.content.text() != text)
+            && let Some(view) = self.shape.contentView()
+        {
+            let children = view.subviews();
+            for child in children.iter() {
+                child.removeFromSuperview();
             }
+            view.addSubview(&card(mtm, &text, inset_frame(frame), style.card));
         }
         self.content = content;
     }
