@@ -2023,6 +2023,75 @@ mod placement_indicators {
     use super::*;
 
     #[test]
+    fn a_placement_outline_requires_the_observed_panel_position_and_size() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        let target = rect(600, 0, 600, 900);
+        assert_eq!(state.placement_frame(WindowId(1), target), Some(target));
+        for frame in [
+            rect(601, 0, 600, 900),
+            rect(600, 1, 600, 900),
+            rect(600, 0, 599, 900),
+            rect(600, 0, 600, 899),
+        ] {
+            assert_eq!(state.placement_frame(WindowId(1), frame), None);
+        }
+        assert_eq!(state.window_statuses()[0].panel, Some(2));
+        assert_eq!(state.placement_frame(WindowId(1), target), Some(target));
+        state.handle(Event::WindowFrameObserved {
+            window: WindowId(1),
+            frame: rect(100, 100, 300, 300),
+        });
+        assert_eq!(state.placement_frame(WindowId(1), target), Some(target));
+    }
+
+    #[test]
+    fn placement_outlines_use_the_expanded_and_cascaded_layout_frames() {
+        let mut state = state();
+        placed(&mut state, 1, "2");
+        open(&mut state, 2);
+        let effects = place(&mut state, "2");
+        let mut checked = 0;
+        for effect in effects {
+            if let Effect::SetFrame { window, frame } = effect {
+                assert_eq!(state.placement_frame(window, frame), Some(frame));
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 2);
+        assert_eq!(
+            state.placement_frame(WindowId(1), rect(600, 0, 600, 450)),
+            None
+        );
+    }
+
+    #[test]
+    fn free_dragged_paused_and_hidden_windows_have_no_placement_outline() {
+        let mut state = state();
+        let target = rect(600, 0, 600, 900);
+        open(&mut state, 1);
+        assert_eq!(state.placement_frame(WindowId(1), target), None);
+        place(&mut state, "2");
+        state.handle(Event::WindowDragStarted {
+            window: WindowId(1),
+        });
+        assert_eq!(state.placement_frame(WindowId(1), target), None);
+        state.handle(Event::WindowDragEnded {
+            window: WindowId(1),
+        });
+        assert_eq!(state.placement_frame(WindowId(1), target), Some(target));
+        state.pause();
+        assert_eq!(state.placement_frame(WindowId(1), target), None);
+        state.resume();
+        state.handle(Event::SpaceShown {
+            display: MAIN,
+            space: SpaceId(11),
+        });
+        assert_eq!(state.placement_frame(WindowId(1), target), None);
+        assert_eq!(state.placement_frame(WindowId(999), target), None);
+    }
+
+    #[test]
     fn distinguishes_assigned_and_free_windows_and_tracks_focus_without_using_their_frames() {
         let mut state = state();
         placed(&mut state, 1, "2");

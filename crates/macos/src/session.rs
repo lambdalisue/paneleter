@@ -563,7 +563,24 @@ impl Session {
                 .sync(Vec::new());
             return;
         }
-        let targets = on_screen_windows()
+        let windows = on_screen_windows();
+        let bounds: Vec<_> = self.displays.iter().map(|display| display.bounds).collect();
+        if windows.iter().any(|window| {
+            crate::indicator_geometry::overview_visible(
+                &window.owner,
+                window.layer,
+                window.alpha,
+                window.frame,
+                &bounds,
+            )
+        }) {
+            self.indicators
+                .as_mut()
+                .expect("indicators enabled")
+                .sync(Vec::new());
+            return;
+        }
+        let targets = windows
             .into_iter()
             .filter_map(|server| {
                 let known = self
@@ -573,10 +590,11 @@ impl Session {
                 let status = statuses.iter().find(|status| {
                     status.window == known.id && status.panel.is_some() && status.shown
                 })?;
+                let frame = self.state.placement_frame(known.id, server.frame)?;
                 Some(BorderTarget {
                     window: known.id,
                     number: server.number,
-                    frame: server.frame,
+                    frame,
                     focused: status.focused,
                     level: server.layer,
                 })
