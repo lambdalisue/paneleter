@@ -10,6 +10,10 @@ repository.workspace = true
 name = "hotkey_dispatch"
 harness = false
 
+[[test]]
+name = "panel_overlay_reuse"
+harness = false
+
 [dependencies]
 paneleter-core = { path = "../core" }
 
