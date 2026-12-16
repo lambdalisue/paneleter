@@ -56,6 +56,7 @@ const NO_DEAD_KEYS: u32 = 1;
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
     fn GetApplicationEventTarget() -> EventTargetRef;
+    fn GetEventDispatcherTarget() -> EventTargetRef;
     fn InstallEventHandler(
         target: EventTargetRef,
         handler: EventHandler,
@@ -140,7 +141,10 @@ impl Hotkeys {
         let mut handler = ptr::null_mut();
         let status = unsafe {
             InstallEventHandler(
-                GetApplicationEventTarget(),
+                // The settings runtime consumes hotkeys at the application
+                // target without checking their signature. Handle ours before
+                // that target; `pressed` passes every other signature through.
+                GetEventDispatcherTarget(),
                 pressed,
                 1,
                 &spec,

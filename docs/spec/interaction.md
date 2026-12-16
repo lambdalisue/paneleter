@@ -43,7 +43,7 @@ layout changes made while the key is held.
 The overlay takes neither keyboard focus nor pointer input. Releasing the key
 removes it, even when no shortcut was used. This held-key overlay is separate
 from persistent placement outlines; disabling outlines does not disable panel
-discovery. Existing outlines continue to follow each window's actual frame.
+discovery. Placement outlines are shown only while windows are at their panel positions.
 
 ## Overlay settings
 

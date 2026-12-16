@@ -91,4 +91,5 @@ fn symbols(hotkey: &Hotkey) -> String {
 }
 
 #[cfg(test)]
+#[path = "hint_text/tests.rs"]
 mod tests;

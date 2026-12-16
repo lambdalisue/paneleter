@@ -20,10 +20,48 @@ enum Content {
     Hint(DisplayHint),
 }
 
+impl Content {
+    fn frame(&self) -> Rect {
+        match self {
+            Self::Panel(hint) => hint.area.frame,
+            Self::Hint(hint) => hint.frame,
+        }
+    }
+
+    fn text(&self) -> HintText {
+        match self {
+            Self::Panel(hint) => panel_text(hint),
+            Self::Hint(hint) => display_text(hint),
+        }
+    }
+}
+
 struct Tile {
     content: Content,
     window: Retained<NSPanel>,
     shape: Retained<NSBox>,
+}
+
+impl Tile {
+    fn update(&mut self, content: Content, mtm: MainThreadMarker, style: &OverlayConfig) {
+        let before = self.content.frame();
+        let frame = content.frame();
+        if before != frame {
+            self.window
+                .setFrame_display(appkit_frame(inset_frame(frame)), true);
+        }
+        let text = content.text();
+        if ((before.w, before.h) != (frame.w, frame.h) || self.content.text() != text)
+            && let Some(view) = self.shape.contentView()
+        {
+            let children = view.subviews();
+            for child in children.iter() {
+                child.removeFromSuperview();
+            }
+            view.addSubview(&card(mtm, &text, inset_frame(frame), style.card));
+        }
+        self.content = content;
+    }
 }
 
 /// The base panels shown while the activation key is held, with the
@@ -34,6 +72,7 @@ pub(crate) struct PanelOverlay {
     highlighted: Option<(paneleter_core::DisplayId, usize)>,
     style: OverlayConfig,
     mtm: MainThreadMarker,
+    visible: bool,
 }
 
 impl PanelOverlay {
@@ -43,6 +82,7 @@ impl PanelOverlay {
             highlighted: None,
             style,
             mtm,
+            visible: false,
         }
     }
 
@@ -57,28 +97,50 @@ impl PanelOverlay {
             .map(Content::Panel)
             .chain(displays.into_iter().map(Content::Hint))
             .collect();
-        if !self
+        let changed = !self
             .tiles
             .iter()
             .map(|tile| &tile.content)
-            .eq(contents.iter())
-        {
-            self.hide();
-            self.tiles = contents
-                .into_iter()
-                .map(|content| self.tile(content))
-                .collect();
+            .eq(contents.iter());
+        let previous_len = self.tiles.len();
+        if changed {
+            if self.tiles.len() > contents.len() {
+                for tile in self.tiles.drain(contents.len()..) {
+                    tile.window.orderOut(None);
+                    tile.window.close();
+                }
+            }
+            for (index, content) in contents.into_iter().enumerate() {
+                if let Some(tile) = self.tiles.get_mut(index) {
+                    if tile.content != content {
+                        tile.update(content, self.mtm, &self.style);
+                    }
+                } else {
+                    let tile = self.tile(content);
+                    self.tiles.push(tile);
+                }
+            }
+        }
+        if !self.visible {
             for tile in &self.tiles {
                 tile.window.orderFrontRegardless();
             }
+        } else {
+            for tile in self.tiles.iter().skip(previous_len) {
+                tile.window.orderFrontRegardless();
+            }
         }
+        self.visible = true;
         let highlighted = highlighted.map(|area| (area.display, area.number));
-        if highlighted != self.highlighted {
+        if changed || highlighted != self.highlighted {
             for tile in &self.tiles {
-                if let Content::Panel(hint) = &tile.content {
-                    let area = &hint.area;
-                    let targeted = highlighted == Some((area.display, area.number));
-                    paint(&tile.shape, &self.style, hint.focused, targeted);
+                match &tile.content {
+                    Content::Panel(hint) => {
+                        let area = &hint.area;
+                        let targeted = highlighted == Some((area.display, area.number));
+                        paint(&tile.shape, &self.style, hint.focused, targeted);
+                    }
+                    Content::Hint(_) => paint_hint(&tile.shape, &self.style),
                 }
             }
             self.highlighted = highlighted;
@@ -86,24 +148,18 @@ impl PanelOverlay {
     }
 
     pub(crate) fn hide(&mut self) {
-        for tile in self.tiles.drain(..) {
-            tile.window.orderOut(None);
-            tile.window.close();
+        if !self.visible {
+            return;
         }
-        self.highlighted = None;
+        for tile in &self.tiles {
+            tile.window.orderOut(None);
+        }
+        self.visible = false;
     }
 
     fn tile(&self, content: Content) -> Tile {
-        let (outer, text) = match &content {
-            Content::Panel(hint) => (hint.area.frame, panel_text(hint)),
-            Content::Hint(hint) => (hint.frame, display_text(hint)),
-        };
-        let frame = Rect {
-            x: outer.x + INSET,
-            y: outer.y + INSET,
-            w: (outer.w - 2 * INSET).max(1),
-            h: (outer.h - 2 * INSET).max(1),
-        };
+        let text = content.text();
+        let frame = inset_frame(content.frame());
         let window = NSPanel::initWithContentRect_styleMask_backing_defer(
             NSPanel::alloc(self.mtm),
             appkit_frame(frame),
@@ -153,7 +209,19 @@ impl PanelOverlay {
 
 impl Drop for PanelOverlay {
     fn drop(&mut self) {
-        self.hide();
+        for tile in self.tiles.drain(..) {
+            tile.window.orderOut(None);
+            tile.window.close();
+        }
+    }
+}
+
+fn inset_frame(outer: Rect) -> Rect {
+    Rect {
+        x: outer.x + INSET,
+        y: outer.y + INSET,
+        w: (outer.w - 2 * INSET).max(1),
+        h: (outer.h - 2 * INSET).max(1),
     }
 }
 

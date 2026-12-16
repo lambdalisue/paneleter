@@ -305,6 +305,27 @@ impl State {
             .collect()
     }
 
+    /// The panel frame to outline, only while the window is presented there.
+    pub fn placement_frame(&self, window: WindowId, observed: Rect) -> Option<Rect> {
+        let known = self.windows.get(&window)?;
+        let (screen, _) = self.layout_of_space(known.space)?;
+        if self.paused
+            || known.panel.is_none()
+            || known.drag.is_some()
+            || screen.space != known.space
+        {
+            return None;
+        }
+        let expected = self.frames.get(&window).copied().or_else(|| {
+            // A refused frame readback invalidates the request cache, but the
+            // panel's geometry remains the placement target.
+            self.layout_frames(known.space)
+                .into_iter()
+                .find_map(|(id, frame)| (id == window).then_some(frame))
+        })?;
+        (expected == observed).then_some(expected)
+    }
+
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
         if !self.paused {
             return self.step(event);
@@ -1252,11 +1273,7 @@ impl State {
         Some((screen, layout))
     }
 
-    /// The new frames of the windows in `space` whose frame changed.
-    fn lay_out(&mut self, space: SpaceId) -> Vec<(WindowId, Rect)> {
-        if self.paused {
-            return Vec::new();
-        }
+    fn layout_frames(&self, space: SpaceId) -> Vec<(WindowId, Rect)> {
         let Some((screen, layout)) = self.layout_of_space(space) else {
             return Vec::new();
         };
@@ -1270,14 +1287,23 @@ impl State {
             };
             let frames = self.file.stack.cascade(area, stack.len());
             for ((_, window), frame) in stack.into_iter().zip(frames) {
-                // Left unrecorded, so the frame is sent once the drag ends.
-                if self.windows[&window].drag.is_some() {
-                    continue;
-                }
-                if self.frames.get(&window) != Some(&frame) {
-                    self.frames.insert(window, frame);
-                    changed.push((window, frame));
-                }
+                changed.push((window, frame));
+            }
+        }
+        changed
+    }
+
+    /// The new frames of the windows in `space` whose frame changed.
+    fn lay_out(&mut self, space: SpaceId) -> Vec<(WindowId, Rect)> {
+        if self.paused {
+            return Vec::new();
+        }
+        let mut changed = Vec::new();
+        for (window, frame) in self.layout_frames(space) {
+            // Left unrecorded, so the frame is sent once the drag ends.
+            if self.windows[&window].drag.is_none() && self.frames.get(&window) != Some(&frame) {
+                self.frames.insert(window, frame);
+                changed.push((window, frame));
             }
         }
         changed

@@ -1,5 +1,71 @@
 use paneleter_core::{BorderColor, BorderConfig, Rect};
 
+pub(crate) fn overview_visible(
+    owner: &str,
+    layer: i64,
+    alpha: f64,
+    frame: Rect,
+    displays: &[Rect],
+) -> bool {
+    // Mission Control's Dock surface is at level 18. The ordinary Dock also
+    // has a screen-sized surface, at level 20, and must not hide outlines.
+    owner == "Dock"
+        && layer == 18
+        && alpha > 0.
+        && displays.iter().any(|display| {
+            display.w > 0
+                && display.h > 0
+                && frame.x <= display.x
+                && frame.y <= display.y
+                && i64::from(frame.x) + i64::from(frame.w)
+                    >= i64::from(display.x) + i64::from(display.w)
+                && i64::from(frame.y) + i64::from(frame.h)
+                    >= i64::from(display.y) + i64::from(display.h)
+        })
+}
+
+#[cfg(test)]
+mod overview_tests {
+    use super::*;
+
+    const DISPLAY: Rect = Rect {
+        x: -960,
+        y: 0,
+        w: 960,
+        h: 720,
+    };
+
+    #[test]
+    fn the_docks_full_screen_overview_hides_placement_outlines() {
+        assert!(overview_visible("Dock", 18, 1., DISPLAY, &[DISPLAY]));
+        assert!(overview_visible(
+            "Dock",
+            18,
+            1.,
+            Rect {
+                x: -1920,
+                w: 1920,
+                ..DISPLAY
+            },
+            &[DISPLAY]
+        ));
+    }
+
+    #[test]
+    fn the_ordinary_dock_wallpaper_and_other_windows_do_not_hide_outlines() {
+        for (owner, layer, alpha, frame) in [
+            ("Dock", 20, 1., DISPLAY),
+            ("Dock", -2147483624, 1., DISPLAY),
+            ("Other", 18, 1., DISPLAY),
+            ("Dock", 18, 0., DISPLAY),
+            ("Dock", 18, 1., Rect { w: 959, ..DISPLAY }),
+        ] {
+            assert!(!overview_visible(owner, layer, alpha, frame, &[DISPLAY]));
+        }
+        assert!(!overview_visible("Dock", 18, 1., DISPLAY, &[]));
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Outline {
     pub frame: Rect,

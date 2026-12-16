@@ -6,6 +6,14 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[[test]]
+name = "hotkey_dispatch"
+harness = false
+
+[[test]]
+name = "panel_overlay_reuse"
+harness = false
+
 [dependencies]
 paneleter-core = { path = "../core" }
 

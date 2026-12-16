@@ -11,8 +11,10 @@ can change that appearance or disable borders independently.
 An unplaced window has no outline, even when its frame happens to match a
 panel. Outlines do not take keyboard focus or intercept mouse input.
 
-Outlines follow the actual window frame and disappear when a window is
-released, closed, minimized, hidden, or on a Space that is not being shown.
+Outlines indicate that a window is at its assigned panel position. They disappear
+while it is being moved or presented away from that position, including in
+Mission Control, and return when it is back in place. They also disappear when
+a window is released, closed, minimized, hidden, or on a Space that is not being shown.
 They follow the window's stacking order, so a window in front also covers
 the outlines of windows behind it.
 
