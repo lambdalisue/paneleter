@@ -47,3 +47,7 @@ install-check:
 # Import the shared release identity from MACOS_SIGNING_P12 and MACOS_SIGNING_PASSWORD.
 macos-import-identity:
     bash scripts/import-identity-macos.sh
+
+# Compile and link macOS Rust code and tests, without executing them.
+darwin:
+    cargo zigbuild --locked --workspace --all-targets --target aarch64-apple-darwin
