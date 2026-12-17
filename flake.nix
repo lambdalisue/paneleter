@@ -59,6 +59,7 @@
                 ./Cargo.toml
                 ./Cargo.lock
                 ./crates
+                ./assets/macos/icon.svg
               ];
             };
             strictDeps = true;
