@@ -26,6 +26,10 @@ pub(crate) fn without_enhanced_ui<T>(
     }
 }
 
+pub(crate) fn needs_resize(current: Option<Rect>, target: Rect) -> bool {
+    current.is_none_or(|current| current.w != target.w || current.h != target.h)
+}
+
 pub(crate) fn apply_frame(
     target: Rect,
     mut write: impl FnMut(Property, Rect),
@@ -62,6 +66,25 @@ pub(crate) fn apply_and_observe_space(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn only_a_different_or_unknown_size_needs_a_resize() {
+        let current = Rect {
+            x: 0,
+            y: 0,
+            w: 588,
+            h: 888,
+        };
+        let moved = Rect {
+            x: 12,
+            y: 12,
+            ..current
+        };
+        assert!(!needs_resize(Some(current), moved));
+        assert!(needs_resize(Some(current), Rect { w: 600, ..moved }));
+        assert!(needs_resize(Some(current), Rect { h: 900, ..moved }));
+        assert!(needs_resize(None, moved));
+    }
 
     #[test]
     fn enhanced_ui_is_suspended_only_during_frame_application() {

@@ -115,6 +115,12 @@ impl Window {
     /// Moves and resizes the window, and returns the frame it has
     /// afterwards, which the application may have adjusted.
     pub fn set_frame(&self, frame: Rect) -> Option<Rect> {
+        // A cascade reorder only shifts windows of the same size; the resize
+        // round trips and the enhanced UI toggle would make every stack switch
+        // wait on each application for nothing.
+        if !crate::frame_application::needs_resize(self.frame(), frame) {
+            return self.move_to(frame.x, frame.y);
+        }
         let application = unsafe { AXUIElement::new_application(self.pid) };
         let enhanced = attribute(&application, "AXEnhancedUserInterface")
             .ok()
