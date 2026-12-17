@@ -735,21 +735,32 @@ impl State {
                 }
             }
         }
+        // The application reports the focus back only after it has raised the
+        // window; waiting for that report to reorder the cascade makes every
+        // stack switch wait on it. The focus itself still waits for the report,
+        // since the application may refuse it.
+        if let Some(window) = focus
+            && let Some(focused) = self.windows.get_mut(&window)
+        {
+            self.clock += 1;
+            focused.raised = self.clock;
+            dirty.insert(focused.space);
+        }
         for space in dirty {
             effects.extend(self.lay_out(space));
         }
         earlier
             .into_iter()
-            .chain(
-                effects
-                    .into_iter()
-                    .map(|(window, frame)| Effect::SetFrame { window, frame }),
-            )
             .chain(match focus {
                 Some(window) => Some(Effect::Focus { window }),
                 None if focusing => Some(Effect::NothingToFocus),
                 None => None,
             })
+            .chain(
+                effects
+                    .into_iter()
+                    .map(|(window, frame)| Effect::SetFrame { window, frame }),
+            )
             .collect()
     }
 
