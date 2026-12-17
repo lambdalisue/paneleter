@@ -28,9 +28,13 @@ is valid again, so a hand edit in progress is never overwritten.
 - **Layouts**: the built-in and personal layouts, their column and row weights,
   panel aliases, gaps, and whether focus and movement cross to the neighboring
   display.
-- **Displays**: the connected displays and the layouts each one uses.
+- **Displays**: the connected displays as they are arranged, the layouts each
+  one uses, and the rule those layouts come from. A display can be given layouts
+  of its own, which adds a display rule for it alone.
 - **Display rules**: every display rule, in order. A rule's conditions can use
-  any display attribute and comparison of the rule format.
+  any display attribute and comparison of the rule format. The built-in rules
+  that apply when none fits are shown too; they cannot be changed, but each can
+  be copied into the personal rules.
 - **Window rules**: every window rule, in order. A rule's conditions can use any
   window attribute and comparison of the rule format, and its destination is a
   display rule and a panel.

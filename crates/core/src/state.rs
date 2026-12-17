@@ -920,17 +920,9 @@ impl State {
         if let Some(family) = self.families.get(&id) {
             return family.clone();
         }
-        if bounds.w <= 0 || bounds.h <= 0 {
-            return Vec::new();
-        }
-        let names = if bounds.w < bounds.h {
-            vec!["portrait"]
-        } else if i64::from(bounds.w) >= 2 * i64::from(bounds.h) {
-            vec!["wide", "wide-center"]
-        } else {
-            vec!["standard", "standard-left", "standard-right"]
-        };
-        names.into_iter().map(String::from).collect()
+        crate::DisplayShape::of(f64::from(bounds.w), f64::from(bounds.h))
+            .map(|shape| shape.layouts().iter().map(|&name| name.into()).collect())
+            .unwrap_or_default()
     }
 
     /// The layout to put in effect on display `id`: the one `kept` names

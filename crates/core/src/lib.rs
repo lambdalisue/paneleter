@@ -28,3 +28,5 @@ mod borders;
 pub use borders::*;
 mod overlay;
 pub use overlay::*;
+mod shape;
+pub use shape::*;

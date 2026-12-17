@@ -1,9 +1,11 @@
 use dioxus::prelude::*;
-use paneleter_core::LayoutFile;
+use paneleter_core::{AttributeValue, Attributes, DisplayShape, LayoutFile};
 
 use super::widgets::{Invalid, NumberField, Row, Section, Switch};
 use super::{Page, Store, host};
-use crate::{Comparison, Condition, DisplayRule, Selection};
+use crate::{
+    Comparison, Condition, DisplayRule, LayoutSource, LiveDisplay, Selection, layout_source,
+};
 
 const EXTENT: f64 = (1u32 << 24) as f64;
 
@@ -347,26 +349,27 @@ pub fn Displays() -> Element {
     let rules_doc = (store.rules)();
     let layouts_doc = (store.layouts)();
     let mut picked = use_signal(|| 0usize);
-    let Some(display) = displays
-        .get(picked().min(displays.len().saturating_sub(1)))
-        .cloned()
-    else {
+    let index = picked().min(displays.len().saturating_sub(1));
+    let Some(display) = displays.get(index).cloned() else {
         return rsx! { p { class: "footnote", "No display is connected." } };
     };
-    let name = own_rule(&display.name);
-    let rules = rules_doc.read(|f| f.display_rules()).unwrap_or_default();
-    let own = rules.iter().position(|rule| rule.name == name);
-    let catalog: Vec<String> = layouts_doc
+    let shown: LayoutFile = layouts_doc
         .read(|f| f.text().parse::<LayoutFile>().ok())
         .flatten()
-        .map(|file| file.layouts.keys().cloned().collect())
-        .unwrap_or_default();
+        .unwrap_or_else(|| "".parse().expect("the catalog is valid"));
+    let rules = rules_doc.read(|f| f.display_rules()).unwrap_or_default();
+    let attributes: Vec<&Attributes> = displays.iter().map(|d| &d.attributes).collect();
+    let source = layout_source(&rules, &attributes, index);
+    let name = own_rule(&display.name);
+    let own = rules.iter().position(|rule| rule.name == name);
     let family = display.family.clone();
-    let others: Vec<String> = catalog
-        .iter()
+    let others: Vec<String> = shown
+        .layouts
+        .keys()
         .filter(|n| !family.contains(n))
         .cloned()
         .collect();
+    let nothing_to_add = others.is_empty();
     let write = {
         let shown = display.name.clone();
         move |family: Vec<String>| {
@@ -393,68 +396,110 @@ pub fn Displays() -> Element {
             });
         }
     };
+    let screens = arrangement(&displays);
+    let (decided, explained) = match source {
+        LayoutSource::Rule(i) if Some(i) == own => (
+            "This display's own rule".to_owned(),
+            "Chosen here for this display. Its rule comes first, so no other rule changes it.",
+        ),
+        LayoutSource::Rule(i) => (
+            format!("Your rule {}", rules[i].name),
+            "The first of your display rules that fits this display.",
+        ),
+        LayoutSource::BuiltIn(shape) => (
+            format!("Built-in rule for {}", shape_name(shape)),
+            "None of your display rules fits this display, so the built-in rule for its shape is used.",
+        ),
+        LayoutSource::Nothing => (
+            "Nothing".to_owned(),
+            "Its size is unknown, so no built-in rule fits.",
+        ),
+    };
     rsx! {
-        div { class: "arrangement", role: "listbox", aria_label: "Connected displays",
-            for (i, live) in displays.iter().enumerate() {
+        div { class: "stage", role: "listbox", aria_label: "Connected displays",
+            div { class: "stage-area",
+            for (i, (live, (x, y, w, h))) in displays.iter().zip(screens).enumerate() {
                 button {
                     key: "{i}",
-                    class: if i == picked() { "screen current" } else { "screen" },
+                    class: if i == index { "display current" } else { "display" },
+                    style: "left: {x}%; top: {y}%; width: {w}%; height: {h}%",
                     role: "option",
-                    aria_selected: "{i == picked()}",
+                    aria_selected: "{i == index}",
+                    title: "{live.name}",
                     onclick: move |_| picked.set(i),
-                    strong { "{live.name}" }
-                    span { "using {live.layout.clone().unwrap_or_else(|| \"no layout\".into())}" }
+                    div { class: "bezel",
+                        for (j, (px, py, pw, ph, _)) in live.layout.as_deref().map(|l| panels(&shown, l)).unwrap_or_default().into_iter().enumerate() {
+                            div {
+                                key: "{j}",
+                                class: "screen-panel",
+                                style: "left: {px}%; top: {py}%; width: {pw}%; height: {ph}%",
+                            }
+                        }
+                    }
+                    span { class: "display-name", "{live.name}" }
                 }
+            }
             }
         }
-        Section { title: "Layouts for {display.name}",
-            div { class: "row",
-                div { class: "segmented",
-                    button {
-                        class: if own.is_none() { "seg on" } else { "seg" },
-                        onclick: move |_| {
-                            if let Some(index) = own {
-                                store.edit(store.rules, |f| f.remove_display_rule(index));
-                            }
-                        },
-                        "Default for its shape"
-                    }
-                    button {
-                        class: if own.is_some() { "seg on" } else { "seg" },
-                        onclick: {
-                            let write = write.clone();
-                            let family = family.clone();
-                            move |_| if own.is_none() { write(family.clone()) }
-                        },
-                        "Choose for this display"
-                    }
+        Section { title: "{display.name}",
+            Row { label: "Layouts come from", note: "{explained}",
+                if matches!(source, LayoutSource::BuiltIn(_)) {
+                    span { class: "badge", "Built in" }
+                }
+                span { "{decided}" }
+                if matches!(source, LayoutSource::Rule(i) if Some(i) != own) {
+                    button { class: "link", onclick: move |_| page.set(Page::DisplayRules), "Open Display rules" }
                 }
             }
-            div { class: "row chips",
+            div { class: "layout-strip",
                 for (i, layout) in family.iter().enumerate() {
-                    span {
+                    div {
                         key: "{layout}",
-                        class: if Some(layout) == display.layout.as_ref() { "chip current" } else { "chip" },
-                        span { class: "index", "{i + 1}" }
-                        "{layout}"
+                        class: if Some(layout) == display.layout.as_ref() { "layout-card current" } else { "layout-card" },
+                        Thumbnail { panels: panels(&shown, layout) }
+                        span { class: "layout-name", "{layout}" }
+                        span { class: "note",
+                            if Some(layout) == display.layout.as_ref() { "In use" } else if i == 0 { "First" } else { "{i + 1}" }
+                        }
                         if own.is_some() && family.len() > 1 {
-                            button {
-                                class: "chip-remove",
-                                aria_label: "Remove {layout}",
-                                onclick: {
-                                    let write = write.clone();
-                                    let family = family.clone();
-                                    move |_| write(family.iter().filter(|n| *n != &family[i]).cloned().collect())
-                                },
-                                "×"
+                            div { class: "actions",
+                                if i > 0 {
+                                    button {
+                                        class: "button small",
+                                        aria_label: "Move {layout} earlier",
+                                        onclick: {
+                                            let write = write.clone();
+                                            let family = family.clone();
+                                            move |_| {
+                                                let mut next = family.clone();
+                                                next.swap(i, i - 1);
+                                                write(next);
+                                            }
+                                        },
+                                        "‹"
+                                    }
+                                }
+                                button {
+                                    class: "button small danger",
+                                    aria_label: "Remove {layout}",
+                                    onclick: {
+                                        let write = write.clone();
+                                        let family = family.clone();
+                                        move |_| write(family.iter().filter(|n| *n != &family[i]).cloned().collect())
+                                    },
+                                    "Remove"
+                                }
                             }
                         }
                     }
                 }
-                if own.is_some() && !others.is_empty() {
+            }
+            if let Some(index) = own {
+                Row { label: "Add a layout", note: "The first one is used when this display connects; layout next cycles through them in this order.",
                     select {
-                        class: "add",
                         aria_label: "Add layout",
+                        value: "",
+                        disabled: nothing_to_add,
                         onchange: {
                             let write = write.clone();
                             let family = family.clone();
@@ -467,24 +512,93 @@ pub fn Displays() -> Element {
                                 }
                             }
                         },
-                        option { value: "", "Add layout…" }
+                        option { value: "", "Choose…" }
                         for other in others {
                             option { key: "{other}", value: "{other}", "{other}" }
                         }
                     }
                 }
-            }
-            p { class: "note pad",
-                if own.is_some() {
-                    "The first is used when this display connects; layout next cycles through them. Saved as the display rule {own_rule(&display.name)}."
-                } else {
-                    "Follows the first display rule that fits, or the default for its shape."
+                Row { label: "Stop choosing for this display", note: "Removes its own rule; the next rule that fits decides again.",
+                    button {
+                        class: "button",
+                        onclick: move |_| store.edit(store.rules, |f| f.remove_display_rule(index)),
+                        "Use the rules"
+                    }
+                }
+            } else {
+                Row { label: "Choose layouts for this display", note: "Adds a display rule for it alone, starting from these layouts.",
+                    button {
+                        class: "button",
+                        onclick: {
+                            let write = write.clone();
+                            let family = family.clone();
+                            move |_| write(family.clone())
+                        },
+                        "Customize…"
+                    }
                 }
             }
         }
-        div { class: "banner",
-            "The choices here are display rules. Add conditions, reorder them, or name them for window rules under Display rules. "
-            button { class: "link", onclick: move |_| page.set(Page::DisplayRules), "Open Display rules" }
-        }
+    }
+}
+
+/// Where each display sits in a drawing of them all, as percentages of a
+/// box that keeps their arrangement and proportions.
+fn arrangement(displays: &[LiveDisplay]) -> Vec<(f64, f64, f64, f64)> {
+    let number = |d: &LiveDisplay, key: &str| match d.attributes.get(key) {
+        Some(AttributeValue::Number(value)) => *value,
+        _ => 0.,
+    };
+    let frames: Vec<(f64, f64, f64, f64)> = displays
+        .iter()
+        .map(|d| {
+            (
+                number(d, "position.x"),
+                number(d, "position.y"),
+                number(d, "size.width").max(1.),
+                number(d, "size.height").max(1.),
+            )
+        })
+        .collect();
+    let left = frames.iter().map(|f| f.0).fold(f64::INFINITY, f64::min);
+    let top = frames.iter().map(|f| f.1).fold(f64::INFINITY, f64::min);
+    let right = frames
+        .iter()
+        .map(|f| f.0 + f.2)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let bottom = frames
+        .iter()
+        .map(|f| f.1 + f.3)
+        .fold(f64::NEG_INFINITY, f64::max);
+    // The stage is STAGE_RATIO times as wide as tall; the arrangement is
+    // scaled to fit it and centred.
+    let (width, height) = (right - left, bottom - top);
+    let scale = (STAGE_RATIO / width).min(1. / height);
+    let (dx, dy) = (
+        (STAGE_RATIO - width * scale) / 2.,
+        (1. - height * scale) / 2.,
+    );
+    frames
+        .into_iter()
+        .map(|(x, y, w, h)| {
+            (
+                ((x - left) * scale + dx) / STAGE_RATIO * 100.,
+                ((y - top) * scale + dy) * 100.,
+                w * scale / STAGE_RATIO * 100.,
+                h * scale * 100.,
+            )
+        })
+        .collect()
+}
+
+/// The width of the drawing of the displays over its height, as the CSS
+/// gives its inner box.
+const STAGE_RATIO: f64 = 3.;
+
+fn shape_name(shape: DisplayShape) -> &'static str {
+    match shape {
+        DisplayShape::Portrait => "portrait displays",
+        DisplayShape::Wide => "wide displays",
+        DisplayShape::Regular => "regular displays",
     }
 }

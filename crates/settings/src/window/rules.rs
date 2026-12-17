@@ -1,8 +1,13 @@
 use dioxus::prelude::*;
 
-use super::widgets::{Invalid, Section};
+use super::widgets::Invalid;
 use super::{Store, host};
-use crate::{Comparison, Condition, DisplayRule, Scalar, Selection, WindowRule};
+use paneleter_core::DisplayShape;
+
+use crate::{
+    Comparison, Condition, DisplayRule, LayoutSource, Scalar, Selection, WindowRule, built_in_rule,
+    layout_source,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -502,7 +507,15 @@ pub fn DisplayRules() -> Element {
         .collect();
     let rules_for_edit = rules.clone();
     rsx! {
-        p { class: "lead", "Choose which layouts a display can use. The first rule that fits a display wins. Window rules send windows to a display by its rule's name." }
+        div { class: "flow",
+            span { class: "step", "A display connects" }
+            span { class: "arrow", "→" }
+            span { class: "step", "Your rules, from the top" }
+            span { class: "arrow", "→" }
+            span { class: "step", "None fits: the built-in rule for its shape" }
+        }
+        p { class: "lead", "The first rule that fits a display gives it its layouts. Window rules send windows to a display by its rule's name." }
+        h2 { class: "list-title", "Your rules" }
         RuleList {
             rows,
             editing: editing().flatten(),
@@ -618,10 +631,23 @@ pub fn DisplayRules() -> Element {
                 }
             }
         }
-        Section { title: "Built in",
-            div { class: "row muted", "Any wide display (aspect ratio ≥ 2) · wide, wide-center" }
-            div { class: "row muted", "Any regular display · standard, standard-left, standard-right" }
-            div { class: "row muted", "Any portrait display · portrait" }
+        h2 { class: "list-title", "Built-in rules" }
+        p { class: "note list-note", "Used for a display none of your rules fits. They cannot be changed; copy one into your rules and change the copy, which comes first." }
+        div { class: "group",
+            for shape in [DisplayShape::Portrait, DisplayShape::Wide, DisplayShape::Regular] {
+                div { key: "{shape:?}", class: "row",
+                    div { class: "row-label",
+                        span { strong { "{built_in_title(shape)}" } span { class: "muted", " · {built_in_condition(shape)}" } }
+                        span { class: "note", {shape.layouts().join(", ")} }
+                    }
+                    span { class: "note", "{built_in_users(shape)}" }
+                    button {
+                        class: "button",
+                        onclick: move |_| open(None, built_in_rule(shape)),
+                        "Copy to my rules"
+                    }
+                }
+            }
         }
     }
 }
@@ -838,5 +864,43 @@ pub fn WindowRules() -> Element {
                 "Apply rules now"
             }
         }
+    }
+}
+
+fn built_in_title(shape: DisplayShape) -> &'static str {
+    match shape {
+        DisplayShape::Portrait => "Portrait displays",
+        DisplayShape::Wide => "Wide displays",
+        DisplayShape::Regular => "Regular displays",
+    }
+}
+
+fn built_in_condition(shape: DisplayShape) -> &'static str {
+    match shape {
+        DisplayShape::Portrait => "taller than wide",
+        DisplayShape::Wide => "at least twice as wide as tall",
+        DisplayShape::Regular => "any other",
+    }
+}
+
+/// Which connected displays take their layouts from the built-in rule for
+/// `shape` now.
+fn built_in_users(shape: DisplayShape) -> String {
+    let store = use_context::<Store>();
+    let rules = (store.rules)()
+        .read(|f| f.display_rules())
+        .unwrap_or_default();
+    let live = host().displays();
+    let attributes: Vec<&paneleter_core::Attributes> = live.iter().map(|d| &d.attributes).collect();
+    let users: Vec<&str> = live
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| layout_source(&rules, &attributes, *i) == LayoutSource::BuiltIn(shape))
+        .map(|(_, d)| d.name.as_str())
+        .collect();
+    if users.is_empty() {
+        "No display uses it now".into()
+    } else {
+        format!("Used by {}", users.join(", "))
     }
 }
