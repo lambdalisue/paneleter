@@ -1,5 +1,6 @@
 //! The window itself, drawn by Dioxus in a web view on the main thread.
 
+mod about;
 mod general;
 mod hotkeys;
 mod icons;
@@ -195,10 +196,11 @@ pub(crate) enum Page {
     Hotkeys,
     Borders,
     Snapshots,
+    About,
 }
 
 impl Page {
-    const ALL: [Page; 8] = [
+    const ALL: [Page; 9] = [
         Page::General,
         Page::Layouts,
         Page::Displays,
@@ -207,6 +209,7 @@ impl Page {
         Page::Hotkeys,
         Page::Borders,
         Page::Snapshots,
+        Page::About,
     ];
 
     fn title(self) -> &'static str {
@@ -219,6 +222,7 @@ impl Page {
             Page::Hotkeys => "Hotkeys",
             Page::Borders => "Borders",
             Page::Snapshots => "Snapshots",
+            Page::About => "About",
         }
     }
 
@@ -232,6 +236,7 @@ impl Page {
             Page::Hotkeys => icons::KEYBOARD,
             Page::Borders => icons::SQUARE_ROUNDED,
             Page::Snapshots => icons::HISTORY,
+            Page::About => icons::INFO_CIRCLE,
         }
     }
 }
@@ -297,6 +302,7 @@ fn App() -> Element {
                         Page::Hotkeys => rsx! { hotkeys::Hotkeys {} },
                         Page::Borders => rsx! { general::Borders {} },
                         Page::Snapshots => rsx! { general::Snapshots {} },
+                        Page::About => rsx! { about::About {} },
                     }
                 }
             }

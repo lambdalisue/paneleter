@@ -38,6 +38,8 @@ is valid again, so a hand edit in progress is never overwritten.
   shortcut, each recorded on its own.
 - **Borders**: the placement border settings.
 - **Snapshots**: saving, restoring and deleting named snapshots.
+- **About**: the running version, the configuration folder, and links to the
+  project.
 
 Rule editors show what each rule matches among the connected displays and open
 windows, and can start a rule from one of them. The same rule written by hand
