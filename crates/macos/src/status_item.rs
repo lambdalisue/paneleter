@@ -153,8 +153,10 @@ impl Drop for StatusItem {
     }
 }
 
-/// The menu bar glyph: a filled column beside an empty column and a column
-/// of two panels, drawn as a template so the menu bar tints it.
+/// The menu bar glyph: the app icon's three panels in one ink, drawn as a
+/// template so the menu bar tints it. Tint leaves no colour to mark the
+/// focused panel, so it is outlined while the two panels forming the P are
+/// filled.
 fn glyph() -> Retained<NSImage> {
     let draw = RcBlock::new(|_: NSRect| {
         let rounded = |x: f64, y: f64, w: f64, h: f64, r: f64| {
@@ -165,16 +167,11 @@ fn glyph() -> Retained<NSImage> {
             )
         };
         NSColor::blackColor().set();
-        rounded(1.5, 3., 4.5, 12., 1.2).fill();
-        for (x, y, w, h) in [
-            (7.5, 3.6, 4., 10.8),
-            (13., 3.6, 3.5, 4.8),
-            (13., 9.6, 3.5, 4.8),
-        ] {
-            let outline = rounded(x, y, w, h, 1.);
-            outline.setLineWidth(1.2);
-            outline.stroke();
-        }
+        rounded(1.5, 1.5, 5.8, 15., 1.2).fill();
+        rounded(8.3, 1.5, 8.2, 7.3, 1.2).fill();
+        let focused = rounded(8.9, 10.4, 7., 5.5, 0.8);
+        focused.setLineWidth(1.2);
+        focused.stroke();
         Bool::YES
     });
     let image = NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(18., 18.), true, &draw);
