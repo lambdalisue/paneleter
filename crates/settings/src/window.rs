@@ -2,6 +2,7 @@
 
 mod general;
 mod hotkeys;
+mod icons;
 mod layouts;
 mod rules;
 mod widgets;
@@ -220,6 +221,19 @@ impl Page {
             Page::Snapshots => "Snapshots",
         }
     }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Page::General => icons::SETTINGS,
+            Page::Layouts => icons::LAYOUT_GRID,
+            Page::Displays => icons::DEVICE_DESKTOP,
+            Page::DisplayRules => icons::DEVICE_DESKTOP_COG,
+            Page::WindowRules => icons::APP_WINDOW,
+            Page::Hotkeys => icons::KEYBOARD,
+            Page::Borders => icons::SQUARE_ROUNDED,
+            Page::Snapshots => icons::HISTORY,
+        }
+    }
 }
 
 #[component]
@@ -257,18 +271,12 @@ fn App() -> Element {
     rsx! {
         div { class: "shell",
             nav { class: "sidebar", aria_label: "Settings sections",
-                div { class: "brand",
-                    span { class: "brand-mark" }
-                    div { class: "brand-text",
-                        strong { "Paneleter" }
-                        span { "Settings" }
-                    }
-                }
                 for item in Page::ALL {
                     button {
                         class: if item == current { "nav-item current" } else { "nav-item" },
                         onclick: move |_| page.set(item),
-                        "{item.title()}"
+                        icons::Icon { paths: item.icon() }
+                        span { "{item.title()}" }
                     }
                 }
             }
