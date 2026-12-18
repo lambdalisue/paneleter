@@ -1,7 +1,22 @@
-use objc2_app_kit::{
-    NSApplicationActivationOptions, NSApplicationActivationPolicy, NSRunningApplication,
-    NSWorkspace,
-};
+use objc2_app_kit::{NSApplicationActivationPolicy, NSWorkspace};
+
+// objc2-application-services binds these calls but keeps
+// `ProcessSerialNumber` private to the crate, so they cannot be called
+// through it.
+#[repr(C)]
+#[derive(Default)]
+struct ProcessSerialNumber {
+    high: u32,
+    low: u32,
+}
+
+const SET_FRONT_PROCESS_FRONT_WINDOW_ONLY: u32 = 1 << 0;
+
+#[link(name = "ApplicationServices", kind = "framework")]
+unsafe extern "C" {
+    fn GetProcessForPID(pid: i32, psn: *mut ProcessSerialNumber) -> i32;
+    fn SetFrontProcessWithOptions(psn: *const ProcessSerialNumber, options: u32) -> i32;
+}
 
 /// An application that shows windows in the Dock and the app switcher.
 #[derive(Debug, Clone)]
@@ -28,10 +43,30 @@ pub fn applications() -> Vec<Application> {
 }
 
 /// Makes the application running as `pid` the active one, so the window it
-/// raised receives the keyboard focus.
+/// raised receives the keyboard focus. Only that front window comes forward;
+/// the application's other windows keep their place in the stacking order.
 pub fn activate(pid: i32) {
-    if let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) {
-        app.activateWithOptions(NSApplicationActivationOptions::empty());
+    // `NSRunningApplication::activateWithOptions` brings every window of the
+    // application forward, as the app switcher does, even without
+    // `ActivateAllWindows`; only the deprecated Process Manager call has an
+    // option that keeps it to the front window.
+    let mut psn = ProcessSerialNumber::default();
+    let found = unsafe { GetProcessForPID(pid, &mut psn) };
+    if found != 0 {
+        tracing::debug!(
+            pid,
+            status = found,
+            "no process serial number for the application"
+        );
+        return;
+    }
+    let status = unsafe { SetFrontProcessWithOptions(&psn, SET_FRONT_PROCESS_FRONT_WINDOW_ONLY) };
+    if status != 0 {
+        tracing::debug!(
+            pid,
+            status,
+            "the application could not be brought to the front"
+        );
     }
 }
 
