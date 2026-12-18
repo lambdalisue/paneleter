@@ -1,6 +1,6 @@
 # Stack windows in a panel as a cascade
 
-Status: Accepted
+Status: Superseded by [Keep cascade positions in placement order](20261218-keep-cascade-positions-in-placement-order.md)
 
 ## Context
 

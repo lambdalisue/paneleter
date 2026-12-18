@@ -81,8 +81,8 @@ nonpositive window frames; assignments remain available for a usable work area.
 
 1. Windows in a panel share a size, reduced to fit the visible cascade within
    its effective area. Offsets proceed right and down, with positions beyond the
-   configured depth sharing the last position. Changing the front window reorders
-   the cascade. See [panels](panels.md) for assignment and expansion behavior.
+   configured depth sharing the last position. Positions follow the order windows
+   were placed in, so changing the front window moves none of them. See [panels](panels.md) for assignment and expansion behavior.
 
 ## Navigation
 

@@ -28,9 +28,9 @@ resize or reposition windows according to their own behavior.
 
 ## Stacks and release
 
-A stack uses the panel's effective area. Cascade presentation follows native
-front-to-back order. Stack cycling follows placement order; bringing a window
-forward does not change that cycle. Assigning it again puts it at the end.
+A stack uses the panel's effective area. Cascade positions and stack cycling
+both follow placement order; bringing a window forward raises it without moving
+any window. Assigning it again puts it at the end.
 Moving the front window also brings its outline forward with it.
 
 The first placement records a window's original free frame. Moving it between
