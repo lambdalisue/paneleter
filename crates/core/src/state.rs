@@ -464,7 +464,6 @@ impl State {
                 self.clock += 1;
                 if let Some(focused) = self.windows.get_mut(&window) {
                     focused.raised = self.clock;
-                    dirty.insert(focused.space);
                 }
                 self.note_focus(window);
             }
@@ -734,17 +733,6 @@ impl State {
                     );
                 }
             }
-        }
-        // The application reports the focus back only after it has raised the
-        // window; waiting for that report to reorder the cascade makes every
-        // stack switch wait on it. The focus itself still waits for the report,
-        // since the application may refuse it.
-        if let Some(window) = focus
-            && let Some(focused) = self.windows.get_mut(&window)
-        {
-            self.clock += 1;
-            focused.raised = self.clock;
-            dirty.insert(focused.space);
         }
         for space in dirty {
             effects.extend(self.lay_out(space));
@@ -1284,10 +1272,14 @@ impl State {
         let occupied: BTreeSet<usize> = stacks.keys().copied().collect();
         let areas = layout.areas(self.file.gap, screen.frame, &occupied);
         let mut changed = Vec::new();
-        for (panel, stack) in stacks {
+        for (panel, mut stack) in stacks {
             let Some(&area) = areas.get(&panel) else {
                 continue;
             };
+            // Positions follow placement, not the stacking order, so that
+            // bringing a window forward only raises it; every window still
+            // shows an edge, on one side or the other of the front one.
+            stack.sort_by_key(|&(_, window)| (self.windows[&window].placed, window));
             let frames = self.file.stack.cascade(area, stack.len());
             for ((_, window), frame) in stack.into_iter().zip(frames) {
                 changed.push((window, frame));

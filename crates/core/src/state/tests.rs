@@ -214,52 +214,39 @@ mod cascade {
     }
 
     #[test]
-    fn focusing_a_window_behind_brings_it_to_the_front_of_the_cascade() {
+    fn focusing_any_window_of_the_cascade_moves_nothing() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "1");
+        placed(&mut state, 3, "1");
+        for window in [1, 2, 3, 1] {
+            assert_eq!(focus(&mut state, window), []);
+        }
+    }
+
+    #[test]
+    fn focusing_the_next_window_of_a_stack_only_focuses_it() {
         let mut state = state();
         placed(&mut state, 1, "1");
         placed(&mut state, 2, "1");
         assert_eq!(
-            focus(&mut state, 1),
+            state.handle(Event::Request(Request::FocusStack(StackDirection::Next))),
+            [Effect::Focus {
+                window: WindowId(1)
+            }]
+        );
+    }
+
+    #[test]
+    fn placing_a_window_again_moves_it_to_the_front_position() {
+        let mut state = state();
+        placed(&mut state, 1, "1");
+        placed(&mut state, 2, "1");
+        focus(&mut state, 1);
+        assert_eq!(
+            place(&mut state, "1"),
             [set(1, rect(12, 12, 588, 888)), set(2, rect(0, 0, 588, 888))]
         );
-    }
-
-    #[test]
-    fn focusing_the_front_window_moves_nothing() {
-        let mut state = state();
-        placed(&mut state, 1, "1");
-        placed(&mut state, 2, "1");
-        assert_eq!(focus(&mut state, 2), []);
-    }
-
-    fn focus_stack(state: &mut State, direction: StackDirection) -> Vec<Effect> {
-        state.handle(Event::Request(Request::FocusStack(direction)))
-    }
-
-    #[test]
-    fn focusing_the_next_window_of_a_stack_reorders_the_cascade_at_once() {
-        let mut state = state();
-        placed(&mut state, 1, "1");
-        placed(&mut state, 2, "1");
-        assert_eq!(
-            focus_stack(&mut state, StackDirection::Next),
-            [
-                Effect::Focus {
-                    window: WindowId(1)
-                },
-                set(1, rect(12, 12, 588, 888)),
-                set(2, rect(0, 0, 588, 888))
-            ]
-        );
-    }
-
-    #[test]
-    fn the_focus_reported_back_after_a_stack_request_moves_nothing_again() {
-        let mut state = state();
-        placed(&mut state, 1, "1");
-        placed(&mut state, 2, "1");
-        focus_stack(&mut state, StackDirection::Next);
-        assert_eq!(focus(&mut state, 1), []);
     }
 }
 
@@ -1262,10 +1249,10 @@ mod stack_focus {
 
     fn visit(state: &mut State, direction: &str, expected: u64) {
         assert_eq!(
-            step(state, direction).first(),
-            Some(&Effect::Focus {
+            step(state, direction),
+            [Effect::Focus {
                 window: WindowId(expected)
-            })
+            }]
         );
         // The platform reports focus after carrying out the effect.
         focus(state, expected);
