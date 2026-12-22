@@ -608,42 +608,7 @@ impl Session {
 
     fn apply(&mut self, effect: Effect) {
         match effect {
-            Effect::SetFrame { window, frame } => {
-                let Some(index) = self.windows.iter().position(|k| k.id == window) else {
-                    return;
-                };
-                let native = &self.windows[index].window;
-                let (applied, space) = crate::frame_application::apply_and_observe_space(
-                    self.windows[index].space,
-                    || native.set_frame(frame),
-                    |applied| {
-                        let spaces = window_spaces(native)?;
-                        crate::observed_window_space(
-                            &spaces,
-                            &self.displays,
-                            applied.or_else(|| native.frame()),
-                        )
-                    },
-                );
-                match applied {
-                    Some(applied) => {
-                        if applied != frame {
-                            tracing::warn!(?window, requested = ?frame, ?applied, "the requested frame was not fully applied");
-                        }
-                        self.own.record(window, applied);
-                        self.windows[index].frame = Some(applied);
-                        self.handle(Event::WindowFrameObserved {
-                            window,
-                            frame: applied,
-                        });
-                    }
-                    None => tracing::debug!(?window, ?frame, "the window refused a frame"),
-                }
-                self.windows[index].space = space;
-                if self.state.window_space(window) != Some(space) {
-                    self.handle(Event::WindowSpaceChanged { window, space });
-                }
-            }
+            Effect::SetFrame { window, frame } => self.set_frame(window, frame, true),
             Effect::Focus { window } => {
                 if let Some(known) = self.windows.iter().find(|k| k.id == window) {
                     known.window.raise();
@@ -673,6 +638,93 @@ impl Session {
                     indicators.show_message(frame, "No window to focus");
                 }
             }
+        }
+    }
+
+    fn set_frame(&mut self, window: WindowId, frame: Rect, retry: bool) {
+        let Some(index) = self.windows.iter().position(|k| k.id == window) else {
+            return;
+        };
+        let native = &self.windows[index].window;
+        let mut transitioning = false;
+        let (applied, space) = crate::frame_application::apply_and_observe_space(
+            self.windows[index].space,
+            || native.set_frame(frame),
+            |applied| {
+                let spaces = window_spaces(native)?;
+                let observation = crate::space_key::observe_window_space(
+                    &spaces,
+                    &self.displays,
+                    applied.or_else(|| native.frame()),
+                );
+                transitioning = matches!(
+                    observation,
+                    crate::space_key::WindowSpaceObservation::Transitioning
+                );
+                observation.confirmed()
+            },
+        );
+        match applied {
+            Some(applied) => {
+                if applied != frame {
+                    tracing::warn!(?window, requested = ?frame, ?applied, "the requested frame was not fully applied");
+                }
+                self.own.record(window, applied);
+                self.windows[index].frame = Some(applied);
+                self.handle(Event::WindowFrameObserved {
+                    window,
+                    frame: applied,
+                });
+            }
+            None => tracing::debug!(?window, ?frame, "the window refused a frame"),
+        }
+        if !transitioning {
+            self.windows[index].space = space;
+            if self.state.window_space(window) != Some(space) {
+                self.handle(Event::WindowSpaceChanged { window, space });
+            }
+        }
+        if retry
+            && let Some(retry) =
+                crate::frame_application::FrameRetry::new(frame, applied, transitioning)
+        {
+            self.retry_frame(window, retry);
+        }
+    }
+
+    fn retry_frame(&self, window: WindowId, retry: crate::frame_application::FrameRetry) {
+        let weak = self.this.clone();
+        let block = RcBlock::new(move |_: NonNull<NSTimer>| {
+            let Some(session) = weak.upgrade() else {
+                return;
+            };
+            let Ok(mut session) = session.try_borrow_mut() else {
+                return;
+            };
+            if session.pointer_down {
+                return;
+            }
+            let current = session
+                .windows
+                .iter()
+                .find(|known| known.id == window)
+                .and_then(|known| known.window.frame());
+            let placement = session.state.placement_frame(window, retry.requested());
+            tracing::debug!(
+                ?window,
+                ?current,
+                ?placement,
+                "checking deferred frame application"
+            );
+            if let Some(frame) = retry.target(current, placement) {
+                session.set_frame(window, frame, false);
+            }
+        });
+        // Native Space membership and screen size limits can lag behind AX
+        // geometry. Never block the event loop or retry indefinitely.
+        // SAFETY: the timer and its callback stay on the main thread.
+        unsafe {
+            NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.15, false, &block);
         }
     }
 

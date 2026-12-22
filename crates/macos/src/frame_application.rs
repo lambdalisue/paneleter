@@ -30,6 +30,28 @@ pub(crate) fn needs_resize(current: Option<Rect>, target: Rect) -> bool {
     current.is_none_or(|current| current.w != target.w || current.h != target.h)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct FrameRetry {
+    requested: Rect,
+    applied: Rect,
+}
+
+impl FrameRetry {
+    pub(crate) fn new(requested: Rect, applied: Option<Rect>, transitioning: bool) -> Option<Self> {
+        let applied = applied?;
+        (applied != requested || transitioning).then_some(Self { requested, applied })
+    }
+
+    pub(crate) fn requested(self) -> Rect {
+        self.requested
+    }
+
+    pub(crate) fn target(self, current: Option<Rect>, placement: Option<Rect>) -> Option<Rect> {
+        (current == Some(self.applied) && placement == Some(self.requested))
+            .then_some(self.requested)
+    }
+}
+
 pub(crate) fn apply_frame(
     target: Rect,
     mut write: impl FnMut(Property, Rect),
@@ -156,6 +178,74 @@ mod tests {
         );
         assert_eq!(applied, Some(target));
         assert_eq!(position_calls.get(), 2);
+    }
+
+    #[test]
+    fn finishes_resizing_after_the_destination_display_is_observed() {
+        let target = Rect {
+            x: -1870,
+            y: -251,
+            w: 1850,
+            h: 3289,
+        };
+        let current = Cell::new(Rect {
+            x: 20,
+            y: 51,
+            w: 3376,
+            h: 2089,
+        });
+        let destination_observed = Cell::new(false);
+        let mut write = |property, frame: Rect| {
+            let mut now = current.get();
+            match property {
+                Property::Position => {
+                    now.x = frame.x;
+                    now.y = frame.y;
+                }
+                Property::Size => {
+                    now.w = frame.w;
+                    now.h = if destination_observed.get() {
+                        frame.h
+                    } else {
+                        frame.h.min(2411)
+                    };
+                }
+            }
+            current.set(now);
+        };
+        let applied = apply_frame(target, &mut write, || Some(current.get()));
+        assert_eq!(applied, Some(Rect { h: 2411, ..target }));
+        let retry = FrameRetry::new(target, applied, false).unwrap();
+        destination_observed.set(true);
+        let target = retry.target(Some(current.get()), Some(target)).unwrap();
+        let applied = apply_frame(target, &mut write, || Some(current.get()));
+        assert_eq!(applied, Some(target));
+    }
+
+    #[test]
+    fn a_deferred_retry_requires_the_same_frame_and_placement() {
+        let target = Rect {
+            x: -1870,
+            y: -251,
+            w: 1850,
+            h: 3289,
+        };
+        let applied = Rect { h: 2411, ..target };
+        let retry = FrameRetry::new(target, Some(applied), false).unwrap();
+        assert_eq!(retry.requested(), target);
+        assert_eq!(retry.target(Some(applied), Some(target)), Some(target));
+        assert_eq!(retry.target(Some(target), Some(target)), None);
+        assert_eq!(
+            retry.target(Some(Rect { x: 100, ..applied }), Some(target)),
+            None
+        );
+        assert_eq!(retry.target(None, Some(target)), None);
+        assert_eq!(retry.target(Some(applied), None), None);
+        assert_eq!(retry.target(Some(applied), Some(applied)), None);
+        assert!(FrameRetry::new(target, Some(target), false).is_none());
+        assert!(FrameRetry::new(target, None, false).is_none());
+        let retry = FrameRetry::new(target, Some(target), true).unwrap();
+        assert_eq!(retry.target(Some(target), Some(target)), Some(target));
     }
 
     #[test]
