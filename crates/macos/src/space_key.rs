@@ -67,8 +67,31 @@ pub fn observed_window_space(
     displays: &[DisplayInfo],
     frame: Option<Rect>,
 ) -> Option<SpaceId> {
+    observe_window_space(spaces, displays, frame).confirmed()
+}
+
+pub(crate) enum WindowSpaceObservation {
+    Confirmed(SpaceId),
+    Transitioning,
+    Unavailable,
+}
+
+impl WindowSpaceObservation {
+    pub(crate) fn confirmed(self) -> Option<SpaceId> {
+        match self {
+            Self::Confirmed(space) => Some(space),
+            Self::Transitioning | Self::Unavailable => None,
+        }
+    }
+}
+
+pub(crate) fn observe_window_space(
+    spaces: &[u64],
+    displays: &[DisplayInfo],
+    frame: Option<Rect>,
+) -> WindowSpaceObservation {
     if spaces.is_empty() {
-        return None;
+        return WindowSpaceObservation::Unavailable;
     }
     if let Some(frame) = frame {
         let x = 2 * i64::from(frame.x) + i64::from(frame.w);
@@ -80,11 +103,26 @@ pub fn observed_window_space(
                 && 2 * i64::from(d.y) <= y
                 && y < 2 * (i64::from(d.y) + i64::from(d.h))
         }) {
-            let id = u32::try_from(display.id.0).ok()?;
-            return Some(window_space(spaces, shown_space(display.space), id));
+            let Ok(id) = u32::try_from(display.id.0) else {
+                return WindowSpaceObservation::Unavailable;
+            };
+            let shown = shown_space(display.space);
+            // Native membership can lag behind AX geometry during a display
+            // move. A Space shown elsewhere cannot also be a hidden Space here.
+            if !shown.is_some_and(|shown| spaces.contains(&shown))
+                && displays.iter().any(|other| {
+                    other.id != display.id
+                        && shown_space(other.space).is_some_and(|space| spaces.contains(&space))
+                })
+            {
+                return WindowSpaceObservation::Transitioning;
+            }
+            return WindowSpaceObservation::Confirmed(window_space(spaces, shown, id));
         }
     }
     unique_window_space(spaces, displays.iter().map(|display| display.space))
+        .map(WindowSpaceObservation::Confirmed)
+        .unwrap_or(WindowSpaceObservation::Unavailable)
 }
 
 #[cfg(test)]

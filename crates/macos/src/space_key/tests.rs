@@ -129,6 +129,30 @@ fn a_hidden_shared_space_uses_current_geometry_and_cannot_be_inferred_without_it
 }
 
 #[test]
+fn a_frame_on_another_display_does_not_create_a_hidden_copy_of_a_shown_space() {
+    let displays = observed_displays(false);
+    let target = Rect {
+        x: 1100,
+        y: 100,
+        w: 400,
+        h: 300,
+    };
+    assert_eq!(observed_window_space(&[10], &displays, Some(target)), None);
+    assert!(matches!(
+        observe_window_space(&[10], &displays, Some(target)),
+        WindowSpaceObservation::Transitioning
+    ));
+    assert_eq!(
+        observed_window_space(&[20], &displays, Some(target)),
+        Some(display_space(Some(20), 2))
+    );
+    assert_eq!(
+        observed_window_space(&[99], &displays, Some(target)),
+        Some(display_space(Some(99), 2))
+    );
+}
+
+#[test]
 fn visible_native_membership_still_works_when_ax_geometry_is_missing() {
     assert_eq!(
         observed_window_space(&[20], &observed_displays(false), None),
