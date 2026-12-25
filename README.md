@@ -2,6 +2,8 @@
 
 A window manager that gives windows predictable places on each display.
 
+**[paneleter.lambdalisue.com](https://paneleter.lambdalisue.com)** shows it at work and explains how to use it.
+
 Paneleter provides layouts for wide, regular, and portrait displays, selected
 automatically by aspect ratio. Personal display rules choose which layouts a
 display can use; custom definitions describe columns and rows using relative
@@ -31,22 +33,13 @@ See the [layout format](docs/spec/layout-file.md),
 
 ## Install
 
-Each [GitHub release](https://github.com/lambdalisue/paneleter/releases)
-attaches `paneleter-<version>-macos-arm64.zip`, Paneleter.app for Apple
-silicon, with its SHA-256 checksum. The app is signed by a self-signed
-certificate and not notarized, so macOS quarantines the download; clear the
-quarantine before the first launch:
+Paneleter runs on Macs with Apple silicon. [Install](https://paneleter.lambdalisue.com/docs/install/) a
+[release](https://github.com/lambdalisue/paneleter/releases), then see
+[Getting started](https://paneleter.lambdalisue.com/docs/getting-started/).
 
-```sh
-ditto -x -k paneleter-<version>-macos-arm64.zip ~/Applications
-xattr -dr com.apple.quarantine ~/Applications/Paneleter.app
-mkdir -p ~/.local/bin
-ln -s ~/Applications/Paneleter.app/Contents/MacOS/paneleter ~/.local/bin/paneleter
-```
+### From source
 
-Then continue with `paneleter config init` as below.
-
-To build and install from source instead, run inside `nix develop`:
+Run inside `nix develop`:
 
 ```sh
 just macos-import-identity  # once, with the shared signing secrets in the environment
@@ -75,26 +68,6 @@ grant. See [macOS signing](docs/spec/signing-macos.md) for details.
 See [running Paneleter](docs/spec/service.md) for opening at login, logs, and
 permission diagnostics, and the [settings window](docs/spec/settings.md) for
 what it edits.
-
-## Usage
-
-The daemon restores the latest saved layouts and placements by default and
-updates the snapshot every two seconds. Recovery does not launch applications.
-
-```sh
-paneleter doctor                        # validate settings and permissions
-paneleter settings                      # open the settings window
-paneleter daemon                        # restore latest
-paneleter daemon --restore none         # start without recovery
-paneleter snapshot save work            # save the current arrangement
-paneleter snapshot restore work         # restore existing windows
-paneleter daemon --restore work         # use a named snapshot at startup
-paneleter rules apply                   # arrange windows matching rules.toml
-```
-
-See [daemon configuration](docs/spec/daemon-config.md) for persistent settings.
-See [placement recovery](docs/spec/recovery.md) for matching rules, storage,
-and startup options. Snapshot JSON and handwritten TOML files share the rule evaluator.
 
 ## Development
 
