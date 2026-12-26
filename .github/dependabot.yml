@@ -1,6 +1,3 @@
-# Nix flake inputs are not covered by Dependabot; see
-# .github/workflows/update-flake-lock.yml for those.
-#
 # Minor and patch bumps are grouped into one pull request per ecosystem so the
 # review cost stays flat; a major bump stays separate because each one needs
 # its own API check.
@@ -31,3 +28,28 @@ updates:
     groups:
       actions:
         update-types: [minor, patch]
+
+  # The compiler, in rust-toolchain.toml. The flake takes it from its
+  # rust-overlay input, so a bump that fails there waits for the flake's.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: deps
+
+  # The flake's inputs move by revision, not by version, so they share one
+  # pull request.
+  - package-ecosystem: nix
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: nix
+    groups:
+      flake-inputs:
+        patterns: ["*"]
