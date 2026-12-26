@@ -1,6 +1,13 @@
 {
   description = "A window manager that places windows into panels drawn on a screen grid";
 
+  nixConfig = {
+    extra-substituters = [ "https://paneleter.cachix.org" ];
+    extra-trusted-public-keys = [
+      "paneleter.cachix.org-1:9RAAAhqka2Av8u1nHExF7ZplbiPSgQnBbDQZluVgtWw="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz";
     rust-overlay = {

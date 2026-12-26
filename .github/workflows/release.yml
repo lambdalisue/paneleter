@@ -121,7 +121,12 @@ jobs:
   # The package `nix profile install github:lambdalisue/paneleter/<tag>`
   # installs, built from the archive GitHub serves for the tag; it fails
   # unless that package reports the release's version.
+  # It goes into the cache, pinned so retention never collects it.
   nix:
     uses: lambdalisue/nix-github-release/.github/workflows/build.yml@v0.1.3
     with:
       ref: ${{ github.event.release.tag_name }}
+      cachix-cache: paneleter
+      cachix-pin: release
+    secrets:
+      cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
