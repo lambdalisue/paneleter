@@ -45,8 +45,11 @@ jobs:
         if: runner.os == 'Windows'
         with:
           tool: just
+      # Build scripts link to the shell's libraries in /nix/store, so what one
+      # flake.lock built does not run under another: the flake is in the key.
       - uses: Swatinem/rust-cache@v2
         with:
+          key: ${{ hashFiles('flake.nix', 'flake.lock') }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # The same gate as local development (justfile).
       - run: just ci
