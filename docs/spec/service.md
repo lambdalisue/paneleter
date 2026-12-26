@@ -37,6 +37,11 @@ selection. Updating under that same identity preserves the app's designated
 requirement. Switching from ad-hoc signing changes that identity and requires a
 new Accessibility grant; signing never grants that permission automatically.
 
+The Homebrew cask supplies the same app and command from the latest release.
+Upgrading or uninstalling through Homebrew quits a running Paneleter; an
+upgrade does not open it again. Both keep configuration and snapshots, unless
+uninstalling with `--zap`.
+
 When opened as the app, Paneleter writes its log to
 `~/Library/Logs/Paneleter/paneleter.log`. Started from a terminal, it logs to
 standard error.

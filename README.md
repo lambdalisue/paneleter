@@ -33,8 +33,16 @@ See the [layout format](docs/spec/layout-file.md),
 
 ## Install
 
-Paneleter runs on Macs with Apple silicon. [Install](https://paneleter.lambdalisue.com/docs/install/) a
-[release](https://github.com/lambdalisue/paneleter/releases), then see
+Paneleter runs on Macs with Apple silicon. With Homebrew:
+
+```sh
+brew install --cask lambdalisue/tap/paneleter
+```
+
+This installs `Paneleter.app` and the `paneleter` command. If you installed
+Paneleter another way before, remove that copy first. Without Homebrew,
+[install](https://paneleter.lambdalisue.com/docs/install/) a
+[release](https://github.com/lambdalisue/paneleter/releases) by hand. Then see
 [Getting started](https://paneleter.lambdalisue.com/docs/getting-started/).
 
 ### From source
