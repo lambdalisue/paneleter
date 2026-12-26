@@ -91,7 +91,7 @@ The design lives in [docs/concept.md](docs/concept.md), the decisions behind it
 in [docs/adr/](docs/adr/), and the behaviour it promises in
 [docs/spec/](docs/spec/).
 
-Routine CI runs `just ci` and Linux package builds on Linux. `nix develop .#cross -c just darwin` cross-compiles and links macOS Rust code and tests;
+Routine CI runs `just ci` and Linux package builds on Linux. `nix develop .#cross -c just darwin` lints, cross-compiles and links macOS Rust code and tests;
 it does not run them. Use the **Native verification** workflow manually for
 macOS/Windows runtime tests. Native packaging and signing stay in release
 workflows; there are no scheduled native builds.
